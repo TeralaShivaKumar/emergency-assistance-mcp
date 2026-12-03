@@ -112,6 +112,7 @@ describe("MCP server over stdio", () => {
     ["missing fundId", { participantId: VALID_REQUEST.participantId, purpose: "Rent", amountCents: 100 }],
     ["whitespace-only purpose", { ...VALID_REQUEST, purpose: " \t\n " }],
     ["501-character purpose", { ...VALID_REQUEST, purpose: "x".repeat(501) }],
+    ["purpose of only a null character", { ...VALID_REQUEST, purpose: "\u0000" }],
     ["readable key instead of a UUID", { ...VALID_REQUEST, participantId: "cb-participant-1" }],
     ["version 1 UUID", { ...VALID_REQUEST, fundId: "c232ab00-9414-11ec-b3c8-9f6bdeced846" }],
   ])("AC-18 rejects %s with the SDK input validation error and writes nothing", async (_case, args) => {

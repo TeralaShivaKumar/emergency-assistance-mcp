@@ -57,6 +57,7 @@ export const inputShapes = {
       .min(1)
       .max(500)
       .regex(/\S/, "Purpose must contain at least one character that is not whitespace")
+      .regex(/^[^\u0000]*$/, "Purpose must not contain null characters")
       .describe("What the money is for, 1 to 500 characters"),
     amountCents: z
       .number()

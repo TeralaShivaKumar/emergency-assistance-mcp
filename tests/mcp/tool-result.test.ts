@@ -9,9 +9,9 @@ function capturingLogger() {
 }
 
 describe("tool results", () => {
-  it("AC-21 an unexpected error returns a generic INTERNAL_ERROR and logs the detail to the log only", () => {
+  it("AC-21 an unexpected error returns a generic INTERNAL_ERROR, and only SQLite's own message reaches the log", () => {
     const { logger, lines } = capturingLogger();
-    const failure = new Error("SQLITE_ERROR: no such column: amount_cents in SELECT * FROM payments");
+    const failure = Object.assign(new Error("no such column: amount_cents"), { code: "SQLITE_ERROR" });
 
     const result = toErrorResult(failure, logger, "record_payment", 3);
     const text = JSON.stringify(result);
@@ -19,15 +19,27 @@ describe("tool results", () => {
     expect(result.isError).toBe(true);
     expect(result.structuredContent).toBeUndefined();
     expect(JSON.parse(result.content[0]?.type === "text" ? result.content[0].text : "")).toEqual({
-      error: { code: "INTERNAL_ERROR", message: "An unexpected error occurred. Nothing was changed." },
+      error: { code: "INTERNAL_ERROR", message: "An unexpected error occurred. Check the current state before retrying." },
     });
     expect(text).not.toContain("SQLITE");
-    expect(text).not.toContain("SELECT");
-    expect(text).not.toContain("at ");
+    expect(text).not.toContain("no such column");
 
     const logged: LogFields & { level: string } = JSON.parse(lines[0] ?? "{}");
-    expect(logged).toMatchObject({ level: "error", tool: "record_payment", code: "INTERNAL_ERROR" });
-    expect(logged.errorMessage).toContain("no such column");
+    expect(logged).toMatchObject({ level: "error", tool: "record_payment", code: "INTERNAL_ERROR", errorCode: "SQLITE_ERROR" });
+    expect(logged.errorMessage).toBe("no such column: amount_cents");
+  });
+
+  it("AC-21 the message of any other unexpected error is never logged, because it could hold business data", () => {
+    const { logger, lines } = capturingLogger();
+    const purpose = "Rent for Morgan Ellis after eviction notice";
+
+    toErrorResult(new TypeError(`Cannot read property of "${purpose}"`), logger, "create_assistance_request", 2);
+
+    const logged: LogFields = JSON.parse(lines[0] ?? "{}");
+    expect(logged.errorName).toBe("TypeError");
+    expect(logged.errorMessage).toBeUndefined();
+    expect(lines[0]).not.toContain(purpose);
+    expect(lines[0]).not.toContain("Morgan Ellis");
   });
 
   it("returns a business error as JSON text without structured content", () => {

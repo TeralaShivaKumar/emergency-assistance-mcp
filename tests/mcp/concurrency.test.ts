@@ -8,10 +8,19 @@ import { SEED_FUNDS, SEED_PARTICIPANTS, SEED_STAFF } from "../../src/database/se
 import { resolveCaller } from "../../src/services/caller.js";
 import { createServices } from "../../src/services/create-services.js";
 import { assertFinancialInvariants } from "../support/financial-invariants.js";
-import { type ConnectedClient, connectClient, countRows, readDatabase, structuredOf, toolErrorOf } from "../support/mcp-client.js";
+import {
+  type ConnectedClient,
+  connectClient,
+  countRows,
+  dumpBusinessRows,
+  readDatabase,
+  structuredOf,
+  toolErrorOf,
+} from "../support/mcp-client.js";
 import { createTemporaryDirectory } from "../support/test-database.js";
 
 const LOCK_HOLD_MS = 500;
+const BUSY_TIMEOUT_MS = 5_000;
 
 let directory: { path: string; remove(): void };
 let databasePath: string;
@@ -52,22 +61,38 @@ function prepareRequests(amountsCents: number[], approve = false): string[] {
 }
 
 async function connectMany(staffKey: string, count: number): Promise<ConnectedClient[]> {
-  const clients = await Promise.all(Array.from({ length: count }, () => connectClient({ databasePath, staffKey })));
+  const attempts = await Promise.allSettled(Array.from({ length: count }, () => connectClient({ databasePath, staffKey })));
+  const clients = attempts.flatMap((attempt) => (attempt.status === "fulfilled" ? [attempt.value] : []));
   openClients.push(...clients);
+  const failure = attempts.find((attempt): attempt is PromiseRejectedResult => attempt.status === "rejected");
+  if (failure !== undefined) {
+    throw failure.reason;
+  }
   return clients;
 }
 
-async function callBehindLockGate(calls: Array<() => Promise<unknown>>): Promise<Array<{ result: unknown; elapsedMs: number }>> {
+async function callBehindLockGate(
+  calls: Array<() => Promise<unknown>>,
+  holdMs = LOCK_HOLD_MS,
+): Promise<Array<{ result: unknown; elapsedMs: number }>> {
   // A separate connection holds the write lock while every server process receives its call, then releases it,
   // so all calls are waiting on the same lock and compete for it when it is released.
   const gate = new Database(databasePath);
-  gate.exec("BEGIN IMMEDIATE");
-  const startedAt = performance.now();
-  const pending = calls.map((call) => call().then((result) => ({ result, elapsedMs: performance.now() - startedAt })));
-  await sleep(LOCK_HOLD_MS);
-  gate.exec("ROLLBACK");
-  gate.close();
-  return Promise.all(pending);
+  try {
+    gate.exec("BEGIN IMMEDIATE");
+    const startedAt = performance.now();
+    const outcomes = Promise.all(
+      calls.map((call) => call().then((result) => ({ result, elapsedMs: performance.now() - startedAt }))),
+    );
+    await sleep(holdMs);
+    gate.exec("ROLLBACK");
+    return await outcomes;
+  } finally {
+    if (gate.inTransaction) {
+      gate.exec("ROLLBACK");
+    }
+    gate.close();
+  }
 }
 
 function statusCounts(): Record<string, number> {
@@ -154,6 +179,28 @@ describe("competing operations across real server processes", () => {
     expect(outcomes.filter((outcome) => !isError(outcome.result))).toHaveLength(1);
     const [failure] = outcomes.filter((outcome) => isError(outcome.result));
     expect(toolErrorOf(failure?.result)).toMatchObject({ code: "INVALID_TRANSITION", details: { currentStatus: "APPROVED" } });
+    expect(storedRentBalance()).toEqual({ committedCents: 300_000, paidCents: 0, availableCents: 700_000 });
+    readDatabase(databasePath, assertFinancialInvariants);
+  });
+
+  it("BR-09 a call that waits longer than the lock timeout returns BUSY, changes nothing and can be retried", async () => {
+    const [requestId] = prepareRequests([300_000]);
+    const [manager] = await connectMany(SEED_STAFF.communityBridgeProgramManager.fixtureKey, 1);
+    if (manager === undefined) {
+      throw new Error("No manager client was connected.");
+    }
+    const before = dumpBusinessRows(databasePath);
+
+    const [outcome] = await callBehindLockGate(
+      [() => manager.client.callTool({ name: "approve_assistance_request", arguments: { requestId } })],
+      BUSY_TIMEOUT_MS + 1_000,
+    );
+
+    expect(toolErrorOf(outcome?.result)).toMatchObject({ code: "BUSY", details: { retryable: true } });
+    expect(dumpBusinessRows(databasePath)).toBe(before);
+
+    const retry = await manager.client.callTool({ name: "approve_assistance_request", arguments: { requestId } });
+    expect(isError(retry)).toBe(false);
     expect(storedRentBalance()).toEqual({ committedCents: 300_000, paidCents: 0, availableCents: 700_000 });
     readDatabase(databasePath, assertFinancialInvariants);
   });

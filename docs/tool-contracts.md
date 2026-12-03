@@ -21,7 +21,7 @@ Business errors carry no `structuredContent`, because the MCP SDK client checks 
 
 **Unexpected arguments.** The input schema removes them before the tool runs, so they are never used. AC-19 checks this.
 
-**Unexpected failure.** `INTERNAL_ERROR` with a generic message. The details are logged to stderr only, without participant names, purpose text or amounts.
+**Unexpected failure.** `INTERNAL_ERROR` with the message "An unexpected error occurred. Check the current state before retrying." A write may already have been saved when the error happened, so the client should check before retrying. The log on stderr records only the error type, SQLite's own error code and message, and stack frames, because other error messages could contain business data.
 
 ## 2. Error codes
 
@@ -58,7 +58,7 @@ Input fields:
 
 ```ts
 const recordId = z.uuid({ version: "v4" });
-const purpose = z.string().min(1).max(500).regex(/\S/);
+const purpose = z.string().min(1).max(500).regex(/\S/).regex(/^[^\u0000]*$/);
 const amountCents = z.number().int().min(1).max(100_000_000);
 const status = z.enum(["PENDING", "APPROVED", "REJECTED", "PAID"]);
 ```

@@ -35,7 +35,12 @@ export async function connectClient(options: { databasePath: string; staffKey?: 
   });
 
   const client = new Client({ name: "emergency-assistance-tests", version: "1.0.0" });
-  await client.connect(transport);
+  try {
+    await client.connect(transport);
+  } catch (error) {
+    await transport.close();
+    throw error;
+  }
   // Listing the tools first makes the SDK client check every structured result against the advertised output schema.
   await client.listTools();
   return { client, stderrOutput: () => stderr, close: () => client.close() };

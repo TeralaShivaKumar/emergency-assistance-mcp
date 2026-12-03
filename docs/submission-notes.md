@@ -8,6 +8,8 @@ This document holds the information requested for the take-home submission. The 
 
 Approximately 3 hours of active work, covering requirements analysis, the specification, design reviews, AI-assisted implementation, testing and documentation.
 
+After that, an independent code review found no critical or high-severity defects. I spent additional time fixing its findings (Specification Changes, Change 5). That time is not included in the 3-hour estimate.
+
 ## Verification results
 
 Claude Code, the AI coding agent I worked with, ran the checks below on 3 December 2026 on macOS (arm64), with Node.js 24.22.2 and the SQLite 3.54.1 bundled with better-sqlite3 13.2.0. I reviewed the reported results but have not yet repeated these checks myself.
@@ -15,12 +17,12 @@ Claude Code, the AI coding agent I worked with, ran the checks below on 3 Decemb
 | Check | Command | Result |
 |---|---|---|
 | Type check | `npm run typecheck` | No errors |
-| Full test suite | `npm test` | 11 test files, 105 tests passed, 0 failed |
-| Concurrency tests, repeated | `npx vitest run tests/mcp/concurrency.test.ts`, three times | 3 of 3 passed in each run |
+| Full test suite | `npm test` | 11 test files, 109 tests passed, 0 failed |
+| Concurrency tests, repeated | `npx vitest run tests/mcp/concurrency.test.ts`, three times | 4 of 4 passed in each run, including the `BUSY` timeout test |
 | Client demonstration | `npm run demo` | Committed $0.00, paid $300.00, available $9,700.00 for the Emergency Rent Fund, as expected |
-| Clean install with install scripts | Fresh copy without `node_modules`, `dist` or database files, empty npm cache, then `npm ci`, type check, `npm test`, `npm run demo` | No type errors, 105 of 105 tests passed, demo as expected |
-| Clean install without install scripts | Same, with `npm ci --ignore-scripts` | No type errors, 105 of 105 tests passed, demo as expected. better-sqlite3 loaded its prebuilt binary |
-| Each implementation commit on its own | Checked out in a separate worktree, then `npm ci --ignore-scripts`, type check, `npm test` | No type errors. 58, 76 and 105 tests passed for the three commits |
+| Clean install with install scripts (before the review fixes) | Fresh copy without `node_modules`, `dist` or database files, empty npm cache, then `npm ci`, type check, `npm test`, `npm run demo` | No type errors, 105 of 105 tests passed, demo as expected |
+| Clean install without install scripts (before the review fixes) | Same, with `npm ci --ignore-scripts` | No type errors, 105 of 105 tests passed, demo as expected. better-sqlite3 loaded its prebuilt binary |
+| Each implementation commit on its own (before the review fixes) | Checked out in a separate worktree, then `npm ci --ignore-scripts`, type check, `npm test` | No type errors. 58, 76 and 105 tests passed for the three commits |
 
 About better-sqlite3: npm 11.19.1 printed a warning about the package's install script, but its log shows that it still ran `node-gyp rebuild`, which finished with code 0. With a prebuilt binary available for the machine, the package's build file compiles nothing. node-gyp still needs Python 3 and the platform build tools. `npm ci --ignore-scripts` worked on macOS arm64. It was not tried elsewhere.
 
@@ -53,7 +55,7 @@ Call timings are only supporting evidence that the calls were waiting on the loc
 
 - **Tests first:** the plan asks for tests first. In practice, each task's tests were written in the same step as, or just after, the code they check, and were not run against missing code first.
 - **Who ran the gates:** the plan says I run each gate myself. Claude Code ran every gate and reported the output. I reviewed those reports but did not rerun the gates.
-- **Commit history:** the first two commits hold the initial specification and the first database design review. The implementation was committed after it was complete, in three commits grouped by layer (domain and database, services, MCP server), not one per task, so they do not show the order in which the work was done. The final documentation is in a separate commit.
+- **Commit history:** the first two commits hold the initial specification and the first database design review. The implementation was committed after it was complete, in three commits grouped by layer (domain and database, services, MCP server), not one per task, so they do not show the order in which the work was done. The final documentation is in a separate commit, followed by one commit with the code review fixes.
 
 Changes to the specification and design during the work are recorded with their reasons in [specification-changes.md](specification-changes.md).
 
@@ -61,10 +63,13 @@ Changes to the specification and design during the work are recorded with their 
 
 - Submitting the same request twice creates two requests, which could each be approved and paid. Duplicate detection is open question Q1.
 - Identity comes from a fixture key chosen by the launcher. There is no authentication.
+- `.mcp.json` gives one AI assistant all three Community Bridge identities. Text stored in a request could persuade the assistant to call another role's tool, and the server would accept it as that role. Production needs one session bound to one authenticated user, as described in the specification, Section 10.
 - SQLite has no row-level security, so read isolation between nonprofits is enforced by the application, not the database.
 - The triggers protect the writes the application makes, not every possible direct change to the database.
 - Request lists are not paginated.
 - There are no migrations. A database with another schema version must be handled manually.
+- Balances are calculated from all of a fund's requests on every approval, which may become slow with a very long history.
+- The written documentation is longer than the requested three pages.
 
 ## Deferred work and next priorities
 

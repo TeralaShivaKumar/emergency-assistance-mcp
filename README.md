@@ -106,7 +106,7 @@ npm run typecheck
 npm test
 ```
 
-`npm test` builds the server first and then runs all 105 tests:
+`npm test` builds the server first and then runs all 109 tests:
 
 | Folder | What it checks |
 |---|---|

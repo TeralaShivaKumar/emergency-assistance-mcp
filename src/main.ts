@@ -1,7 +1,7 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { readConfig } from "./config.js";
 import { DatabaseStartupError, openDatabase } from "./database/open-database.js";
-import { createStderrLogger } from "./logger.js";
+import { createStderrLogger, describeError } from "./logger.js";
 import { createMcpServer } from "./mcp/create-server.js";
 import { createServices } from "./services/create-services.js";
 
@@ -26,7 +26,7 @@ try {
   if (error instanceof DatabaseStartupError) {
     process.stderr.write(`${error.message}\n`);
   } else {
-    logger.log("error", "server_start_failed", error instanceof Error ? { errorName: error.name, errorMessage: error.message } : {});
+    logger.log("error", "server_start_failed", describeError(error));
   }
   process.exitCode = 1;
 }

@@ -82,7 +82,7 @@ const REQUEST_SELECT = `
          p.paid_by AS paidBy,
          p.paid_at AS paidAt
   FROM assistance_requests r
-  LEFT JOIN payments p ON p.request_id = r.id`;
+  LEFT JOIN payments p ON p.request_id = r.id AND p.nonprofit_id = r.nonprofit_id`;
 
 const NEWEST_FIRST = "ORDER BY r.created_at DESC, r.id DESC";
 

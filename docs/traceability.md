@@ -17,7 +17,7 @@ Acceptance tests carry their acceptance criterion ID in the test name, and domai
 | [tests/services/assistance-requests.test.ts](../tests/services/assistance-requests.test.ts) | AC-01 to AC-15, AC-28, caller resolution |
 | [tests/mcp/mcp-server.test.ts](../tests/mcp/mcp-server.test.ts) | Tool discovery, AC-17 to AC-20, AC-22, AC-23 (startup reads), AC-27 |
 | [tests/mcp/commands.test.ts](../tests/mcp/commands.test.ts) | AC-23 through the reset and server commands |
-| [tests/mcp/concurrency.test.ts](../tests/mcp/concurrency.test.ts) | AC-24 to AC-26 |
+| [tests/mcp/concurrency.test.ts](../tests/mcp/concurrency.test.ts) | AC-24 to AC-26, and the `BUSY` lock timeout (BR-09) |
 | [tests/mcp/tool-result.test.ts](../tests/mcp/tool-result.test.ts) | AC-21 and the error format |
 
 | Requirement | Implementation | Tests |
@@ -39,7 +39,7 @@ Acceptance tests carry their acceptance criterion ID in the test name, and domai
 | BR-06 No edits after submission | No tool edits a request. The payment foreign key in [src/database/schema.sql](../src/database/schema.sql) blocks amount changes on paid requests | AC-27 (exact tool list), AC-16, review |
 | BR-07 Positive whole cents | [src/mcp/tool-schemas.ts](../src/mcp/tool-schemas.ts) (`amountCents`), [src/database/schema.sql](../src/database/schema.sql), [src/domain/money.ts](../src/domain/money.ts) | AC-16, AC-18, money tests |
 | BR-08 Atomic approval | [src/database/transaction.ts](../src/database/transaction.ts), guarded updates in [src/database/repositories/assistance-request-repository.ts](../src/database/repositories/assistance-request-repository.ts), overspending trigger | AC-16, AC-24, AC-25 |
-| BR-09 Failures change nothing | Every write runs in one transaction that rolls back on any error: [src/database/transaction.ts](../src/database/transaction.ts) | AC-05, AC-07, AC-08, AC-15 |
+| BR-09 Failures change nothing | Every write runs in one transaction that rolls back on any error: [src/database/transaction.ts](../src/database/transaction.ts) | AC-05, AC-07, AC-08, AC-15, `BUSY` timeout test |
 | BR-10 Payment keeps the approval history | `markPaid` in [src/database/repositories/assistance-request-repository.ts](../src/database/repositories/assistance-request-repository.ts) changes only the status and `updated_at` | AC-16, AC-28 |
 | SEC-01 Server-side identity | [src/config.ts](../src/config.ts), [src/services/caller.ts](../src/services/caller.ts), [src/database/repositories/staff-repository.ts](../src/database/repositories/staff-repository.ts) | AC-17, caller resolution test |
 | SEC-02 Role permissions | [src/domain/permissions.ts](../src/domain/permissions.ts) | Permission tests, AC-10, AC-19 |
@@ -49,7 +49,7 @@ Acceptance tests carry their acceptance criterion ID in the test name, and domai
 | NFR-01 MCP over stdio | [src/main.ts](../src/main.ts), [src/mcp/create-server.ts](../src/mcp/create-server.ts) | Tool discovery test, AC-27 |
 | NFR-02 Schemas and structured results | [src/mcp/tool-schemas.ts](../src/mcp/tool-schemas.ts), [src/mcp/tool-result.ts](../src/mcp/tool-result.ts) | AC-18, AC-20 |
 | NFR-03 Persistent storage | [src/database/open-database.ts](../src/database/open-database.ts) | AC-22 |
-| NFR-04 Logs on stderr only | [src/logger.ts](../src/logger.ts), [src/mcp/tool-result.ts](../src/mcp/tool-result.ts) | AC-21, AC-27 (stdout and log test) |
+| NFR-04 Logs on stderr only, without business data | [src/logger.ts](../src/logger.ts) (`describeError`), [src/mcp/tool-result.ts](../src/mcp/tool-result.ts) | AC-21, AC-27 (stdout and log test) |
 | NFR-05 Pinned dependencies | [package.json](../package.json), [package-lock.json](../package-lock.json), [.nvmrc](../.nvmrc) | Clean `npm ci` and the SQLite version test |
 | NFR-06 Code quality | All source files | Review |
 | NFR-07 No internal details in errors | [src/mcp/tool-result.ts](../src/mcp/tool-result.ts), `NOT_FOUND` for other nonprofits' records in [src/services/assistance-request-service.ts](../src/services/assistance-request-service.ts) | AC-11, AC-21 |

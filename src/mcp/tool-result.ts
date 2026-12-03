@@ -1,8 +1,9 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { AppError } from "../domain/app-error.js";
-import type { Logger } from "../logger.js";
+import { type Logger, describeError } from "../logger.js";
 
-const INTERNAL_ERROR_MESSAGE = "An unexpected error occurred. Nothing was changed.";
+// The write may already be committed when an error happens afterwards, so the message must not claim that nothing changed.
+const INTERNAL_ERROR_MESSAGE = "An unexpected error occurred. Check the current state before retrying.";
 
 export function runTool(logger: Logger, tool: string, produce: () => Record<string, unknown>): CallToolResult {
   const startedAt = performance.now();
@@ -26,15 +27,7 @@ export function toErrorResult(error: unknown, logger: Logger, tool: string, dura
     });
   }
 
-  logger.log("error", "tool_call", {
-    tool,
-    outcome: "error",
-    code: "INTERNAL_ERROR",
-    durationMs,
-    ...(error instanceof Error
-      ? { errorName: error.name, errorMessage: error.message, ...(error.stack === undefined ? {} : { errorStack: error.stack }) }
-      : {}),
-  });
+  logger.log("error", "tool_call", { tool, outcome: "error", code: "INTERNAL_ERROR", durationMs, ...describeError(error) });
   return errorContent({ code: "INTERNAL_ERROR", message: INTERNAL_ERROR_MESSAGE });
 }
 

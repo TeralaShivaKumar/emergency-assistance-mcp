@@ -24,7 +24,12 @@ async function connectAs(staffKey: string, databasePath: string): Promise<Client
     stderr: "ignore",
   });
   const client = new Client({ name: "emergency-assistance-demo", version: "1.0.0" });
-  await client.connect(transport);
+  try {
+    await client.connect(transport);
+  } catch (error) {
+    await transport.close();
+    throw error;
+  }
   return client;
 }
 
@@ -51,9 +56,11 @@ try {
   console.log(`Using a new temporary database with seed data: ${databasePath}\n`);
 
   const caseWorker = await connectAs("cb-case-worker", databasePath);
+  clients.push(caseWorker);
   const programManager = await connectAs("cb-program-manager", databasePath);
+  clients.push(programManager);
   const finance = await connectAs("cb-finance", databasePath);
-  clients.push(caseWorker, programManager, finance);
+  clients.push(finance);
 
   const { tools } = await caseWorker.listTools();
   console.log(`1. Discovered ${tools.length} tools: ${tools.map((tool) => tool.name).join(", ")}`);

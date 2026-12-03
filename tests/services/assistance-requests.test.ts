@@ -316,6 +316,12 @@ describe("permissions and nonprofit isolation", () => {
     });
   });
 
+  it("stores accented letters, other scripts and emoji in the purpose exactly", () => {
+    const purpose = "Loyer de décembre, 家賃, 🏠";
+    const request = submit(1_000, SEED_FUNDS.emergencyRent.id, purpose);
+    expect(fixture.services.requests.get(fixture.caller("communityBridgeFinance"), request.id).purpose).toBe(purpose);
+  });
+
   it("stores the purpose without surrounding whitespace", () => {
     expect(submit(1_000, SEED_FUNDS.emergencyRent.id, "  Bus pass \n").purpose).toBe("Bus pass");
   });

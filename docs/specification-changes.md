@@ -96,3 +96,19 @@ AC-23 also covers a database whose journal mode is not WAL. Startup reports the 
 |---|---|---|---|
 | 4.1 | The invalid input text returned by the SDK starts with `MCP error -32602: Input validation error: Invalid arguments for tool <tool name>:`. The tool contracts now show this exact text, and AC-18 checks it. | A raw stdio test against the pinned SDK 1.32.2 showed the `MCP error -32602:` prefix, which the earlier contract did not include. | Tool Contracts (Section 1), AC-18 |
 | 4.2 | Repository files are grouped in `src/database/repositories/`. Business behavior is unchanged, and the full build and test suite passed after the move. | Keeps data access separate from connection setup, transactions, schema, seed data and reset logic. | Implementation Plan (Section 4) |
+
+## Change 5: Fixes from an independent code review (3 December 2026)
+
+An independent code review found no critical or high-severity defects. These findings were fixed. Business behavior is unchanged.
+
+| ID | Change | Reason | Affects |
+|---|---|---|---|
+| 5.1 | The `INTERNAL_ERROR` message is now "An unexpected error occurred. Check the current state before retrying." | A write may already be committed when an error happens while the response is prepared, so "Nothing was changed" could be false and lead to a duplicate retry. | Tool Contracts (Section 1), AC-21 |
+| 5.2 | Unexpected errors are logged with only their type, SQLite's own error code and message, and stack frames. Other error messages are not logged. | Any error message could contain business data, which the logging rule (NFR-04) forbids. | NFR-04, AC-21 |
+| 5.3 | A purpose that contains a null character is rejected by input validation. | SQLite's `length()` stops at a null character, so such input passed validation and then failed the database check as an internal error. | Tool Contracts (Section 3), AC-18 |
+| 5.4 | A new test holds the write lock longer than the 5000 ms timeout and checks that the call returns `BUSY`, changes nothing, and succeeds when retried. | The `BUSY` path had no test. | BR-09 |
+| 5.5 | The request query joins payments on both the request ID and the nonprofit. | Makes the tenant boundary explicit in the query. The composite foreign key already prevents a cross-nonprofit payment. | SEC-03 |
+| 5.6 | The demo client and the test helpers close every started server process when a later connection fails. The lock-holding test connection is always released. | Avoids leftover processes after a failed run. | Demo, tests |
+| 5.7 | `.gitignore` also excludes environment files and local Claude Code settings. | Prevents accidental commits of secrets in the future. | Repository |
+
+Two findings were not changed. Calculated balances may become slow with a very long request history, which is the accepted trade-off described in the Database Design document. The documentation is longer than the requested three pages.
