@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "emergency-assistance-case-worker": {
+      "command": "node",
+      "args": ["dist/src/main.js"],
+      "env": { "EAF_STAFF_KEY": "cb-case-worker", "EAF_DATABASE_PATH": "data/emergency-assistance.db" }
+    },
+    "emergency-assistance-program-manager": {
+      "command": "node",
+      "args": ["dist/src/main.js"],
+      "env": { "EAF_STAFF_KEY": "cb-program-manager", "EAF_DATABASE_PATH": "data/emergency-assistance.db" }
+    },
+    "emergency-assistance-finance": {
+      "command": "node",
+      "args": ["dist/src/main.js"],
+      "env": { "EAF_STAFF_KEY": "cb-finance", "EAF_DATABASE_PATH": "data/emergency-assistance.db" }
+    }
+  }
+}
