@@ -1,7 +1,7 @@
 # Implementation Plan
 
 Emergency Assistance Funding MCP Server
-Related documents: [Specification](specification-v1.md), [Database Design](database-design.md), [Tool Contracts](tool-contracts.md)
+Related documents: [Specification](specification-v1.md), [Specification Changes](specification-changes.md), [Database Design](database-design.md), [Tool Contracts](tool-contracts.md)
 
 ## 1. How the work proceeds
 
@@ -19,8 +19,8 @@ Related documents: [Specification](specification-v1.md), [Database Design](datab
 |---|---|---|---|---|
 | T1 Project setup | None | `package.json`, `package-lock.json`, `.nvmrc`, `tsconfig.json`, `vitest.config.ts`, `.gitignore` | NFR-05 | `npm ci`, the build and one smoke test pass. The bundled SQLite version is recorded and is 3.37.0 or later, as `STRICT` tables require |
 | T2 Domain rules | T1 | `src/domain/` | BR-01, BR-03, BR-07, SEC-02 | Unit tests pass for status transitions, money formatting and the permission matrix |
-| T3 Database | T1 | `src/database/`, `src/config.ts`, `src/reset-database.ts` | FR-09, AC-16, AC-23 | Constraint tests and reset tests pass. `schema.sql` matches the Database Design document, or the difference is recorded |
-| T4 Services | T2, T3 | `src/services/` | AC-01 to AC-15 | Service tests pass |
+| T3 Database | T1 | `src/database/`, `src/config.ts`, `src/reset-database.ts` | FR-09, AC-16, AC-23 | Constraint tests and reset tests pass. A test checks with `EXPLAIN QUERY PLAN` that the request list and fund balance queries use the intended indexes. `schema.sql` matches the Database Design document, or the difference is recorded |
+| T4 Services | T2, T3 | `src/services/` | AC-01 to AC-15, AC-28 | Service tests pass |
 | T5 MCP server | T4 | `src/mcp/`, `src/main.ts`, `src/logger.ts` | AC-21 | A test client lists exactly the nine tools with input and output schemas |
 | T6 MCP tests | T5 | `tests/mcp/` | AC-17 to AC-20, AC-22, AC-27 | MCP tests pass |
 | T7 Concurrency tests | T5 | `tests/mcp/concurrency.test.ts` | AC-24 to AC-26 | The tests pass three runs in a row |
@@ -47,7 +47,7 @@ These were the latest stable versions at the time of writing. Vitest 5.1.2 needs
 src/
   main.ts                  starts the stdio server
   reset-database.ts        deletes and recreates the database with seed data
-  config.ts                reads EAF_STAFF_ID and EAF_DATABASE_PATH
+  config.ts                reads EAF_STAFF_KEY and EAF_DATABASE_PATH
   logger.ts                writes JSON log lines to stderr
   database/                schema.sql, open-database.ts, seed-data.ts, one repository file per table group
   domain/                  money, request status, permissions, error types
@@ -62,6 +62,7 @@ Each module has one responsibility. The MCP layer contains no business rules, se
 ## 5. Test approach
 
 - Each test file creates its own temporary database with the reset code, so tests do not share state.
+- Tests refer to seed records through named constants for the fixed seed UUIDs and fixture keys, never through copied UUID strings.
 - MCP tests start the compiled server over stdio, so `npm test` builds first.
 - Concurrency tests start several real server processes on one database file. A test connection holds the write lock while every process receives its call, then releases it. The main assertions are business results: how many calls succeed, the request statuses, available funds never below zero, at most one payment per request, and final balances that match the stored records. Timings are recorded only as supporting evidence.
 - The rollback test (AC-15) adds a test-only trigger to its own database that fails the change to `PAID`. Production code has no test hooks.
@@ -72,7 +73,8 @@ Each module has one responsibility. The MCP layer contains no business rules, se
 - Scope: one task per brief. The brief lists the specification sections, the requirement and acceptance criteria IDs, the files the agent may change, what is out of scope, and the gate command.
 - Tests first: the agent writes the tests for the task, and I confirm they fail before the code exists.
 - Review: every change is checked against this list:
-  - every query is limited to the caller's nonprofit;
+  - every query is limited to the caller's nonprofit, and a UUID is never treated as permission;
+  - recording a payment never changes the decision fields;
   - money is integer cents only;
   - every write runs in a `BEGIN IMMEDIATE` transaction with guarded updates;
   - SQL is parameterized;

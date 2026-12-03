@@ -1,9 +1,11 @@
 # Database Design
 
 Emergency Assistance Funding MCP Server
-Related documents: [Specification](specification-v1.md), [Tool Contracts](tool-contracts.md)
+Related documents: [Specification](specification-v1.md), [Specification Changes](specification-changes.md), [Tool Contracts](tool-contracts.md)
 
-This document describes the intended SQLite database. During implementation, `src/database/schema.sql` becomes the source of truth. Any difference from this design is recorded in `docs/specification-changes.md`.
+This document describes the SQLite database. During implementation, `src/database/schema.sql` becomes the source of truth. Any difference from this design is recorded in `docs/specification-changes.md`.
+
+The proposed SQL in Section 3 was run on SQLite 3.54.0 on 3 December 2026, together with the constraint tests in Section 4 and the query plans in Section 5. The SQLite version bundled with better-sqlite3 is checked in task T1.
 
 ## 1. Entity relationship diagram
 
@@ -27,14 +29,18 @@ erDiagram
 
 ## 2. Tables
 
+All primary keys are UUID version 4 values stored as TEXT. New IDs come from Node.js `crypto.randomUUID()`. Seed records use fixed UUIDs (Section 9). All timestamps are ISO 8601 strings in UTC with milliseconds, as produced by `new Date().toISOString()`, for example `2026-12-03T10:15:00.000Z`. Because they all use this one format, sorting them as text also sorts them by time.
+
 ### nonprofits
 
 Organization and tenant information.
 
 | Column | Type | Null | Default | Meaning |
 |---|---|---|---|---|
-| `id` | TEXT | No | | Primary key |
+| `id` | TEXT | No | | Primary key (UUID) |
 | `name` | TEXT | No | | Unique name |
+| `created_at` | TEXT | No | | Creation time |
+| `updated_at` | TEXT | No | | Last change time |
 
 ### staff_members
 
@@ -42,10 +48,13 @@ Staff identity, role and nonprofit membership.
 
 | Column | Type | Null | Default | Meaning |
 |---|---|---|---|---|
-| `id` | TEXT | No | | Primary key. Also the fixture identity used in `EAF_STAFF_ID` |
+| `id` | TEXT | No | | Primary key (UUID) |
 | `nonprofit_id` | TEXT | No | | The nonprofit the staff member works for |
+| `fixture_key` | TEXT | No | | Unique readable key, such as `cb-case-worker`, used only for local fixture identity (`EAF_STAFF_KEY`) |
 | `display_name` | TEXT | No | | Name for display |
 | `role` | TEXT | No | | `CASE_WORKER`, `PROGRAM_MANAGER` or `FINANCE` |
+| `created_at` | TEXT | No | | Creation time |
+| `updated_at` | TEXT | No | | Last change time |
 
 ### participants
 
@@ -53,9 +62,11 @@ People receiving assistance.
 
 | Column | Type | Null | Default | Meaning |
 |---|---|---|---|---|
-| `id` | TEXT | No | | Primary key |
+| `id` | TEXT | No | | Primary key (UUID) |
 | `nonprofit_id` | TEXT | No | | The nonprofit that serves the participant |
 | `full_name` | TEXT | No | | Participant name |
+| `created_at` | TEXT | No | | Creation time |
+| `updated_at` | TEXT | No | | Last change time |
 
 ### funds
 
@@ -63,10 +74,14 @@ Grant funding allocations.
 
 | Column | Type | Null | Default | Meaning |
 |---|---|---|---|---|
-| `id` | TEXT | No | | Primary key |
+| `id` | TEXT | No | | Primary key (UUID) |
 | `nonprofit_id` | TEXT | No | | The nonprofit that holds the fund |
 | `name` | TEXT | No | | Fund name, unique within the nonprofit |
 | `allocation_cents` | INTEGER | No | | Fixed allocation in cents, 1 to 100,000,000,000 |
+| `created_at` | TEXT | No | | Creation time |
+| `updated_at` | TEXT | No | | Last change time |
+
+These four tables are filled only by the seed data in this release, so `updated_at` equals `created_at`. No update operations are added just for these columns.
 
 ### assistance_requests
 
@@ -74,7 +89,7 @@ Requests, amounts, lifecycle and approval information.
 
 | Column | Type | Null | Default | Meaning |
 |---|---|---|---|---|
-| `id` | TEXT | No | | Primary key, a random UUID |
+| `id` | TEXT | No | | Primary key (UUID) |
 | `nonprofit_id` | TEXT | No | | The nonprofit that owns the request |
 | `participant_id` | TEXT | No | | The participant being helped |
 | `fund_id` | TEXT | No | | The fund being charged |
@@ -82,39 +97,43 @@ Requests, amounts, lifecycle and approval information.
 | `amount_cents` | INTEGER | No | | 1 to 100,000,000 |
 | `status` | TEXT | No | `'PENDING'` | `PENDING`, `APPROVED`, `REJECTED` or `PAID` |
 | `created_by` | TEXT | No | | The case worker who submitted the request |
-| `created_at` | TEXT | No | | Submission time, ISO 8601 in UTC |
-| `decided_by` | TEXT | Yes | NULL | The program manager who approved or rejected it |
-| `decided_at` | TEXT | Yes | NULL | Decision time, ISO 8601 in UTC |
+| `created_at` | TEXT | No | | Submission time |
+| `updated_at` | TEXT | No | | Time of the last status change, or the submission time |
+| `decided_by` | TEXT | Yes | NULL | The program manager who approved or rejected the request |
+| `decided_at` | TEXT | Yes | NULL | Decision time |
 
 ### payments
 
-Simulated payment records.
+Simulated payment records. Payments are never changed after they are inserted, so there is no `updated_at`.
 
 | Column | Type | Null | Default | Meaning |
 |---|---|---|---|---|
-| `id` | TEXT | No | | Primary key, a random UUID |
+| `id` | TEXT | No | | Primary key (UUID) |
 | `nonprofit_id` | TEXT | No | | The nonprofit that owns the payment |
 | `request_id` | TEXT | No | | The paid request. Unique |
 | `amount_cents` | INTEGER | No | | Always equal to the request amount |
-| `paid_by` | TEXT | No | | The finance staff member who recorded it |
-| `paid_at` | TEXT | No | | Recording time, ISO 8601 in UTC |
+| `paid_by` | TEXT | No | | The finance staff member who recorded the payment |
+| `paid_at` | TEXT | No | | Recording time |
 
 ## 3. Proposed SQL schema
 
-This is a technical reference. It has not been executed yet. Task T3 turns it into `src/database/schema.sql` and tests it.
-
 ```sql
 CREATE TABLE nonprofits (
-    id   TEXT PRIMARY KEY NOT NULL,
-    name TEXT NOT NULL UNIQUE
+    id         TEXT PRIMARY KEY NOT NULL,
+    name       TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
 ) STRICT;
 
 CREATE TABLE staff_members (
     id           TEXT PRIMARY KEY NOT NULL,
     nonprofit_id TEXT NOT NULL REFERENCES nonprofits (id),
+    fixture_key  TEXT NOT NULL UNIQUE,
     display_name TEXT NOT NULL,
     role         TEXT NOT NULL
         CHECK (role IN ('CASE_WORKER', 'PROGRAM_MANAGER', 'FINANCE')),
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL,
     UNIQUE (nonprofit_id, id)
 ) STRICT;
 
@@ -122,6 +141,8 @@ CREATE TABLE participants (
     id           TEXT PRIMARY KEY NOT NULL,
     nonprofit_id TEXT NOT NULL REFERENCES nonprofits (id),
     full_name    TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL,
     UNIQUE (nonprofit_id, id)
 ) STRICT;
 
@@ -131,6 +152,8 @@ CREATE TABLE funds (
     name             TEXT NOT NULL,
     allocation_cents INTEGER NOT NULL
         CHECK (allocation_cents BETWEEN 1 AND 100000000000),
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL,
     UNIQUE (nonprofit_id, id),
     UNIQUE (nonprofit_id, name)
 ) STRICT;
@@ -151,6 +174,7 @@ CREATE TABLE assistance_requests (
         CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED', 'PAID')),
     created_by     TEXT NOT NULL,
     created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL,
     decided_by     TEXT,
     decided_at     TEXT,
     CHECK ((decided_by IS NULL) = (decided_at IS NULL)),
@@ -164,6 +188,9 @@ CREATE TABLE assistance_requests (
 
 CREATE INDEX assistance_requests_nonprofit_fund_status
     ON assistance_requests (nonprofit_id, fund_id, status);
+
+CREATE INDEX assistance_requests_nonprofit_status_created
+    ON assistance_requests (nonprofit_id, status, created_at, id);
 
 CREATE TABLE payments (
     id           TEXT PRIMARY KEY NOT NULL,
@@ -197,12 +224,26 @@ BEGIN
     );
 END;
 
+CREATE TRIGGER payments_require_approved_request
+BEFORE INSERT ON payments
+FOR EACH ROW
+WHEN NOT EXISTS (
+    SELECT 1
+    FROM assistance_requests
+    WHERE id = NEW.request_id
+      AND nonprofit_id = NEW.nonprofit_id
+      AND status = 'APPROVED'
+)
+BEGIN
+    SELECT RAISE(ABORT, 'request is not approved');
+END;
+
 PRAGMA user_version = 1;
 ```
 
 ### Fund balance query
 
-The application uses one query for fund balances, so the rule is defined in one place. Each row is one fund's own balance:
+Fund balances come from one query, so the rule is defined in one place. Each row is one fund's own balance:
 
 ```sql
 SELECT f.id,
@@ -233,12 +274,13 @@ For a single fund, the query adds `AND f.id = ?`. The application calculates ava
 | Composite foreign keys that include `nonprofit_id` | A request or payment that refers to another nonprofit's participant, fund, staff member or request |
 | Payment foreign key that includes `amount_cents` | A payment amount different from the request amount. It also blocks changing the amount of a paid request |
 | `UNIQUE (request_id)` on payments | A second payment for the same request |
+| `UNIQUE (fixture_key)` on staff | Two staff members with the same fixture key |
 | `purpose` check | An empty purpose, a purpose of only spaces, tabs or line breaks, and a purpose over 500 characters |
 
 Notes:
 
 - SQLite's `trim(X)` removes only spaces, so the purpose check passes an explicit set of characters to `trim(X, Y)`: space, tab, line feed, vertical tab, form feed and carriage return. The application is stricter. It rejects any whitespace-only purpose, including Unicode spaces, and stores the purpose trimmed.
-- `UNIQUE (nonprofit_id, id, amount_cents)` on requests exists only so that payments can refer to it. `id` alone is already unique.
+- In a `STRICT` table, SQLite still converts text that is an exact integer, such as `'300'`, into the integer 300. The test run confirmed this. Values that cannot convert exactly, such as 12.5, are rejected. Tool input never reaches the database as text, because the input schema requires a JSON integer.
 - While a request is `PENDING`, `decided_by` is NULL, and SQLite does not check a foreign key that contains a NULL. This is the intended behavior.
 - Foreign keys are enforced only when `foreign_keys = ON`, and SQLite applies this setting per connection. The application sets it on every connection.
 
@@ -251,79 +293,113 @@ Notes:
 
 ### Constraint tests (AC-16)
 
-Each of these writes must fail when it is run directly with SQL:
+Each of these writes must fail when it is run directly with SQL. All of them failed in the 3 December run:
 
-- a request amount of 0, a negative amount, 12.5, or more than 100,000,000;
+- a request amount of 0, -100, 12.5 or 100,000,001;
 - a fund allocation of 0;
-- a purpose made only of spaces, tabs or line breaks;
+- a purpose made only of spaces, or only of tabs and line breaks, and a purpose of 501 characters;
 - an unknown status;
-- `decided_by` without `decided_at`, or the reverse;
+- `decided_by` without `decided_at`;
 - a `PENDING` request with a decision;
 - a request that uses another nonprofit's participant, fund or staff member;
 - a payment whose amount differs from the request amount, or whose nonprofit differs from the request's nonprofit;
 - a second payment for the same request;
-- an approval that would exceed the fund allocation (the trigger);
+- a payment for a `PENDING` or `REJECTED` request;
+- an approval that would exceed the fund allocation;
 - a change to the amount of a paid request.
 
-The tests also check that `foreign_keys` is on for every connection the application opens.
+These writes must succeed: approving a request for exactly the available amount, and the full approve, pay and mark-paid sequence. After payment, `decided_by` and `decided_at` still hold the program manager's approval. The tests also check that `foreign_keys` is on for every connection the application opens.
 
-## 5. Index
+## 5. Indexes
 
-`assistance_requests_nonprofit_fund_status` on `(nonprofit_id, fund_id, status)` serves:
+Indexes follow the actual queries. Primary keys and unique constraints already create indexes, and those are reused where they fit.
 
-- the fund balance query, which filters by nonprofit and fund and groups by status;
-- the sum inside the overspending trigger;
-- listing a nonprofit's requests, through its first column.
+| Query | Index used |
+|---|---|
+| Resolve the caller from `EAF_STAFF_KEY` | Unique `fixture_key` |
+| Get one request in the caller's nonprofit | Unique `(nonprofit_id, id, amount_cents)` |
+| Find the payment of a request | Unique `request_id` |
+| Fund balances and the overspending trigger | `assistance_requests_nonprofit_fund_status` |
+| List requests filtered by status, newest first | `assistance_requests_nonprofit_status_created` |
+| List all requests, newest first | Unique `(nonprofit_id, id, amount_cents)`, then an in-memory sort |
+| List participants or funds of a nonprofit | Unique `(nonprofit_id, id)` |
+| Payment trigger lookup | Primary key of `assistance_requests` |
 
-The unique constraints already create indexes for `payments.request_id` and for the composite keys that foreign keys refer to. No other index is needed for the expected data size.
+The request list orders by `created_at DESC, id DESC`, so the order is stable when two requests share a timestamp.
 
-## 6. Overspending trigger
+How the second index was chosen, using `EXPLAIN QUERY PLAN` on SQLite 3.54.0:
 
-The trigger is a database backstop. The main control is the service's own funds check inside the same `BEGIN IMMEDIATE` transaction.
+- Without it, listing by status searched by nonprofit only and sorted the result in a temporary B-tree.
+- With `(nonprofit_id, status, created_at)`, SQLite still sorted the `id` tie-breaker separately.
+- With `(nonprofit_id, status, created_at, id)`, both the filter and the order come from the index, with no sort step.
 
-What it guarantees: any `UPDATE` that changes a request's status to `APPROVED` from another status fails if the fund's `APPROVED` and `PAID` amounts, plus this request, would exceed the fund's allocation.
+The list without a status filter still sorts in memory. No extra index was added for it, because one nonprofit's request list is small and the filtered list, which is the program manager's review queue, is the common case. Task T3 adds a test that checks these query plans.
 
-What it does not cover:
+## 6. Triggers
 
-- inserting a request that is already `APPROVED` or `PAID`;
-- changing a status straight to `PAID`;
-- changing `amount_cents` or `fund_id` on an `APPROVED` request;
-- lowering a fund's `allocation_cents`;
-- deleting rows.
+There are two triggers. Both are backstops behind the service checks, which run inside the same `BEGIN IMMEDIATE` transaction. Neither one protects against every possible direct change to the database.
 
-Only one of these is covered elsewhere: the payment foreign key blocks changing the amount of a `PAID` request.
+### assistance_requests_prevent_overspend
 
-These gaps are acceptable because the application never makes these writes. The table below lists every write the application does make and how the database protects it.
+- Guarantees: any `UPDATE` that changes a request's status to `APPROVED` from another status fails if the fund's `APPROVED` and `PAID` amounts, plus this request, would exceed the fund's allocation.
+- Does not cover:
+  - inserting a request that is already `APPROVED` or `PAID`;
+  - changing a status straight to `PAID`;
+  - changing `amount_cents` or `fund_id` on an `APPROVED` request;
+  - lowering a fund's `allocation_cents`;
+  - deleting rows.
+
+### payments_require_approved_request
+
+- Guarantees: an `INSERT` into `payments` fails unless the referenced request belongs to the same nonprofit and is `APPROVED` at that moment.
+- Does not cover:
+  - changing or deleting a payment after it is inserted;
+  - changing a request to `PAID` without inserting a payment;
+  - changing a request's status after its payment is inserted.
+
+### Writes the application makes
+
+The gaps above are acceptable because the application never makes those writes. These are the only writes it makes, and how the database protects each one:
 
 | Application write | Database protection |
 |---|---|
-| Insert a request as `PENDING` | Range and type checks, composite foreign keys, decision checks |
+| Insert a request as `PENDING` | Type and range checks, composite foreign keys, decision checks |
 | Change `PENDING` to `APPROVED` | Guarded update, decision checks, overspending trigger |
 | Change `PENDING` to `REJECTED` | Guarded update, decision checks |
-| Insert a payment and change `APPROVED` to `PAID` | Payment foreign keys, unique `request_id`, guarded update |
+| Insert a payment, then change `APPROVED` to `PAID` | Payment foreign keys, unique `request_id`, payment trigger, guarded update |
 
-If the trigger ever fires during normal use, the service returns `INTERNAL_ERROR` and logs it, because it means the service check has a defect.
+If a trigger fires during normal use, the service returns `INTERNAL_ERROR` and logs it, because it means a service check has a defect.
 
 ## 7. Transactions
 
 Every write uses better-sqlite3's `db.transaction(fn).immediate()`, which runs `BEGIN IMMEDIATE`. An error inside the function rolls the whole transaction back.
 
-Every status change is a guarded update of this form:
+Status changes use two different guarded updates, so a payment never overwrites the decision.
+
+Approval or rejection:
 
 ```sql
 UPDATE assistance_requests
-SET status = ?, decided_by = ?, decided_at = ?
-WHERE id = ? AND nonprofit_id = ? AND status = ?;
+SET status = ?, decided_by = ?, decided_at = ?, updated_at = ?
+WHERE id = ? AND nonprofit_id = ? AND status = 'PENDING';
 ```
 
-It must change exactly one row. Otherwise the transaction throws and rolls back.
+Payment:
+
+```sql
+UPDATE assistance_requests
+SET status = 'PAID', updated_at = ?
+WHERE id = ? AND nonprofit_id = ? AND status = 'APPROVED';
+```
+
+Each guarded update must change exactly one row. Otherwise the transaction throws and rolls back. The finance staff member and the payment time are kept in the payment record, so the request keeps the full history of who submitted, decided and paid it.
 
 | Operation | Steps inside one transaction |
 |---|---|
-| Create | Check that the participant and the fund belong to the caller's nonprofit. Insert the request as `PENDING`. |
-| Approve | Load the request within the caller's nonprofit. Check that it is `PENDING`. Calculate the fund's balance. Check that the amount fits. Change it to `APPROVED` with a guarded update. Read the fund balance for the response. |
-| Reject | Load the request within the caller's nonprofit. Check that it is `PENDING`. Change it to `REJECTED` with a guarded update. |
-| Record payment | Load the request within the caller's nonprofit. Check that it is `APPROVED`. Insert the payment. Change it to `PAID` with a guarded update. Read the fund balance for the response. |
+| Create | Check that the participant and the fund belong to the caller's nonprofit. Insert the request as `PENDING` with `created_at` and `updated_at` set to the same time. |
+| Approve | Load the request within the caller's nonprofit. Check that it is `PENDING`. Calculate the fund's balance. Check that the amount fits. Run the decision update with `APPROVED`. Read the fund balance for the response. |
+| Reject | Load the request within the caller's nonprofit. Check that it is `PENDING`. Run the decision update with `REJECTED`. |
+| Record payment | Load the request within the caller's nonprofit. Check that it is `APPROVED`. Insert the payment. Run the payment update. Read the fund balance for the response. |
 
 Reads (lists, single requests and the funding summary) are single SQL statements, so each one sees one consistent snapshot. The funding summary reads all fund balances in one query and adds up the nonprofit totals from that same result.
 
@@ -333,42 +409,51 @@ Reads (lists, single requests and the funding summary) are single SQL statements
 
 Application level:
 
-- Every query includes `nonprofit_id = ?`, set to the caller's nonprofit from the server-side staff lookup. Tool arguments never provide it.
+- The server resolves `EAF_STAFF_KEY` to the staff member's UUID, nonprofit UUID and role. Tool arguments never provide these.
+- Every query includes `nonprofit_id = ?`, set to the caller's nonprofit.
 - A record from another nonprofit returns `NOT_FOUND`, exactly like a record that does not exist.
+- UUIDs are identifiers, not access control. Knowing another nonprofit's UUID gives no access.
 
 Database level:
 
 - Composite foreign keys stop a request from using another nonprofit's participant, fund or staff member, and stop a payment from using another nonprofit's request or staff member.
-- SQLite has no row-level security. The database cannot stop a query from reading another nonprofit's rows, so read isolation depends on the application level above. AC-11 and AC-13 test it.
+- SQLite has no row-level security. The database cannot stop a query from reading another nonprofit's rows, so read isolation depends on the application level. AC-11 and AC-13 test it.
 
 ## 9. Seed data, initialization and reset
 
 ### Seed data
 
-All seed data is synthetic. No requests or payments are seeded.
+All seed data is synthetic. Every seed row uses the fixed UUIDs below and the fixed timestamp `2026-12-01T00:00:00.000Z` for both `created_at` and `updated_at`, so every reset produces identical data. No requests or payments are seeded.
 
-| Nonprofit | Staff ID | Role | Display name |
+| Nonprofit | ID |
+|---|---|
+| Community Bridge | `2ba5a50c-4c51-42a9-80db-f20b0df0a11b` |
+| Harbor Lights Aid | `fa736d65-24ad-443a-93ef-872dc6493215` |
+
+| Fixture key | Nonprofit | Role | Display name | ID |
+|---|---|---|---|---|
+| `cb-case-worker` | Community Bridge | `CASE_WORKER` | Casey Morgan | `15673701-df43-457b-a7ac-5661b9284f07` |
+| `cb-program-manager` | Community Bridge | `PROGRAM_MANAGER` | Riley Chen | `31e0ff8a-69f0-4cea-915a-0bf40668cc29` |
+| `cb-finance` | Community Bridge | `FINANCE` | Dana Brooks | `b0723bf1-5a44-4e18-8437-a1693fdf0a42` |
+| `hl-case-worker` | Harbor Lights Aid | `CASE_WORKER` | Avery Patel | `f659f64d-8ccc-4a87-9f46-d44f57c9a42a` |
+| `hl-program-manager` | Harbor Lights Aid | `PROGRAM_MANAGER` | Jordan Lee | `4e349bca-5ca9-4459-a347-7790d7ee62c2` |
+| `hl-finance` | Harbor Lights Aid | `FINANCE` | Taylor Reed | `61c4b2e9-ae01-49b1-9b86-f50b6ce5751e` |
+
+| Fund | Nonprofit | Allocation | ID |
 |---|---|---|---|
-| Community Bridge (`community-bridge`) | `cb-case-worker` | `CASE_WORKER` | Casey Morgan |
-| | `cb-program-manager` | `PROGRAM_MANAGER` | Riley Chen |
-| | `cb-finance` | `FINANCE` | Dana Brooks |
-| Harbor Lights Aid (`harbor-lights-aid`) | `hl-case-worker` | `CASE_WORKER` | Avery Patel |
-| | `hl-program-manager` | `PROGRAM_MANAGER` | Jordan Lee |
-| | `hl-finance` | `FINANCE` | Taylor Reed |
+| Emergency Rent Fund | Community Bridge | 1,000,000 cents ($10,000.00) | `715213a9-7dbe-4421-8cd3-41fd2c778e87` |
+| Utility Relief Fund | Community Bridge | 50,000 cents ($500.00) | `e77330a8-4b69-482f-ab02-3109c090e0f5` |
+| Transportation Fund | Harbor Lights Aid | 500,000 cents ($5,000.00) | `c143fcd1-8a7d-4241-a769-9a708350b10f` |
 
-| Nonprofit | Fund ID | Name | Allocation |
-|---|---|---|---|
-| Community Bridge | `cb-emergency-rent` | Emergency Rent Fund | 1,000,000 cents ($10,000.00) |
-| Community Bridge | `cb-utility-relief` | Utility Relief Fund | 50,000 cents ($500.00) |
-| Harbor Lights Aid | `hl-transportation` | Transportation Fund | 500,000 cents ($5,000.00) |
-
-| Nonprofit | Participant ID | Full name |
+| Participant | Nonprofit | ID |
 |---|---|---|
-| Community Bridge | `cb-participant-1` | Morgan Ellis |
-| Community Bridge | `cb-participant-2` | Priya Raman |
-| Community Bridge | `cb-participant-3` | Marcus Hale |
-| Harbor Lights Aid | `hl-participant-1` | Lena Ortiz |
-| Harbor Lights Aid | `hl-participant-2` | Sam Whitaker |
+| Morgan Ellis | Community Bridge | `82f43fc9-0855-4131-994e-7a972411e37c` |
+| Priya Raman | Community Bridge | `f395f37c-7420-4054-93e3-239377c4cac6` |
+| Marcus Hale | Community Bridge | `e040e03e-07a0-481b-919d-380afad921d0` |
+| Lena Ortiz | Harbor Lights Aid | `55daaa1b-a371-4d9b-9c4d-5a9aa6f5ed2f` |
+| Sam Whitaker | Harbor Lights Aid | `dfe5f8bb-3e5e-43a5-8ad9-e12f3a8c8a3a` |
+
+The fixed UUIDs were generated once with `crypto.randomUUID()`.
 
 ### Reset
 
@@ -378,7 +463,7 @@ All seed data is synthetic. No requests or payments are seeded.
 2. The command deletes the database file and its `-wal` and `-shm` files.
 3. It applies `schema.sql` and loads the seed data in one transaction.
 
-Running it again always gives the same seed data. The command prints the data-loss warning and the reminder to stop servers.
+The command prints the data-loss warning and the reminder to stop servers.
 
 ### Startup
 
@@ -395,15 +480,29 @@ Running it again always gives the same seed data. The command prints the data-lo
 
 The database path comes from `EAF_DATABASE_PATH`. The default is `data/emergency-assistance.db`.
 
-## 10. Design decisions and trade-offs
+## 10. Normalization and intentional redundancy
+
+The schema is in third normal form. Each fact about a nonprofit, staff member, participant or fund is stored once, in its own table. Requests and payments refer to them by ID.
+
+Some columns are repeated on purpose, so the database itself can enforce rules:
+
+| Repeated data | Could be derived from | Kept because |
+|---|---|---|
+| `assistance_requests.nonprofit_id` | The participant or the fund | Every query can filter by nonprofit directly, and the composite foreign keys can require the participant, fund and staff to share it |
+| `payments.nonprofit_id` | The request | The composite foreign key can require the request and the staff member to share it |
+| `payments.amount_cents` | The request | The foreign key can require the payment amount to equal the request amount |
+| `UNIQUE (nonprofit_id, id)` and `UNIQUE (nonprofit_id, id, amount_cents)` | The primary key alone | Composite foreign keys must refer to a unique key with exactly those columns |
+
+## 11. Design decisions and trade-offs
 
 | Decision | Benefit | Cost |
 |---|---|---|
+| UUID version 4 for every primary key | One identifier style. Hard to guess. Safe to create in several processes without coordination | Larger than integer IDs, and random order spreads inserts across the index |
+| Fixed seed UUIDs and a separate `fixture_key` | Resets give identical data. Local identity stays readable | One extra column used only for local identity |
 | Calculate balances from requests | One source of truth. Balances cannot drift | A CHECK constraint cannot enforce the allocation, so a trigger is used as a backstop |
-| One trigger only | Database-level overspending protection for approvals | Does not cover direct writes the application never makes (Section 6) |
-| `STRICT` tables | Money columns accept integers only | Needs SQLite 3.37.0 or later. Task T1 records the bundled version |
-| Composite tenant foreign keys | The database blocks references across nonprofits | Parent tables need an extra unique key |
-| Payment foreign key that includes the amount | The payment always equals the request amount, without a trigger | The requests table needs an extra unique key |
-| Random UUIDs as TEXT IDs | Hard to guess, and safe to create in several processes | Larger than integer IDs |
-| ISO 8601 UTC timestamps as TEXT | Readable and sortable | SQLite has no date type |
+| Two small triggers | Database-level protection for approvals and payments | They do not cover direct writes the application never makes (Section 6) |
+| `STRICT` tables | Money columns accept integers only | Needs SQLite 3.37.0 or later |
+| Composite tenant foreign keys | The database blocks references across nonprofits | Parent tables need extra unique keys |
+| Separate decision and payment updates | Payment never overwrites who approved the request and when | Two update statements instead of one |
+| ISO 8601 UTC timestamps as TEXT | Readable and sortable as text | SQLite has no date type |
 | No deletes and no cascades | Financial records are kept | Corrections need a future feature |

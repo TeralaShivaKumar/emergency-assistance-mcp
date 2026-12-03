@@ -1,7 +1,7 @@
 # Tool Contracts
 
 Emergency Assistance Funding MCP Server
-Related documents: [Specification](specification-v1.md), [Database Design](database-design.md)
+Related documents: [Specification](specification-v1.md), [Specification Changes](specification-changes.md), [Database Design](database-design.md)
 
 The server speaks MCP over stdio using `@modelcontextprotocol/sdk` 1.32.2. Input and output schemas are defined with Zod 4.
 
@@ -47,18 +47,23 @@ Every tool can return `UNAUTHENTICATED` and `INTERNAL_ERROR`. Every write tool c
 | FundBalance | `fundId`, `name`, `allocation`, `committed`, `paid`, `available` (all Money). The balance of one fund |
 | NonprofitTotals | `allocation`, `committed`, `paid`, `available` (all Money). The sums of all fund balances of the caller's nonprofit |
 | Payment | `paymentId`, `amount` (Money), `paidBy`, `paidAt` |
-| AssistanceRequest | `requestId`, `participantId`, `fundId`, `purpose`, `amount` (Money), `status`, `createdBy`, `createdAt`, `decidedBy` (string or null), `decidedAt` (string or null), `payment` (Payment or null) |
+| AssistanceRequest | `requestId`, `participantId`, `fundId`, `purpose`, `amount` (Money), `status`, `createdBy`, `createdAt`, `updatedAt`, `decidedBy` (string or null), `decidedAt` (string or null), `payment` (Payment or null) |
 
-Status values are `PENDING`, `APPROVED`, `REJECTED` and `PAID`. Times are ISO 8601 strings in UTC.
+- All IDs are UUID version 4 strings. `createdBy`, `decidedBy` and `paidBy` are staff member IDs.
+- `decidedBy` and `decidedAt` always describe the approval or rejection. Recording a payment does not change them. The payment's `paidBy` and `paidAt` show who recorded it and when.
+- Status values are `PENDING`, `APPROVED`, `REJECTED` and `PAID`.
+- Times are ISO 8601 strings in UTC, for example `2026-12-03T10:15:00.000Z`.
 
 Input fields:
 
 ```ts
-const recordId = z.string().min(1).max(100);
+const recordId = z.uuid({ version: "v4" });
 const purpose = z.string().min(1).max(500).regex(/\S/);
 const amountCents = z.number().int().min(1).max(100_000_000);
 const status = z.enum(["PENDING", "APPROVED", "REJECTED", "PAID"]);
 ```
+
+`participantId`, `fundId` and `requestId` use `recordId`. A value that is not a valid UUID version 4 fails input validation. A valid UUID that does not exist in the caller's nonprofit returns `NOT_FOUND`. A valid UUID is never treated as permission to access a record.
 
 ## 4. Tools
 
@@ -103,7 +108,7 @@ Read tools are marked `readOnlyHint: true`.
 - Roles: `PROGRAM_MANAGER`
 - Input: `{ requestId }`
 - Output: `{ request: AssistanceRequest, fund: FundBalance }`
-- Side effects: status becomes `APPROVED` and the decision is recorded. The fund's committed amount goes up by the request amount.
+- Side effects: status becomes `APPROVED`, and `decidedBy`, `decidedAt` and `updatedAt` are set. The fund's committed amount goes up by the request amount.
 - Errors: `FORBIDDEN`, `NOT_FOUND`, `INVALID_TRANSITION`, `INSUFFICIENT_FUNDS`, `BUSY`
 
 ### reject_assistance_request
@@ -112,7 +117,7 @@ Read tools are marked `readOnlyHint: true`.
 - Roles: `PROGRAM_MANAGER`
 - Input: `{ requestId }`
 - Output: `{ request: AssistanceRequest }`
-- Side effects: status becomes `REJECTED` and the decision is recorded.
+- Side effects: status becomes `REJECTED`, and `decidedBy`, `decidedAt` and `updatedAt` are set.
 - Errors: `FORBIDDEN`, `NOT_FOUND`, `INVALID_TRANSITION`, `BUSY`
 
 ### record_payment
@@ -121,7 +126,7 @@ Read tools are marked `readOnlyHint: true`.
 - Roles: `FINANCE`
 - Input: `{ requestId }`
 - Output: `{ request: AssistanceRequest, fund: FundBalance }`
-- Side effects: inserts one payment and sets the status to `PAID`. The amount moves from committed to paid. Available does not change.
+- Side effects: inserts one payment, sets the status to `PAID` and sets `updatedAt`. `decidedBy` and `decidedAt` keep the approval. The amount moves from committed to paid. Available does not change.
 - Errors: `FORBIDDEN`, `NOT_FOUND`, `INVALID_TRANSITION`, `BUSY`
 
 ### get_assistance_request
@@ -149,19 +154,20 @@ Successful `approve_assistance_request` (structured content):
 {
   "request": {
     "requestId": "3f8e2c1a-5b7d-4e9f-8a2b-6c4d1e0f9a7b",
-    "participantId": "cb-participant-1",
-    "fundId": "cb-emergency-rent",
+    "participantId": "82f43fc9-0855-4131-994e-7a972411e37c",
+    "fundId": "715213a9-7dbe-4421-8cd3-41fd2c778e87",
     "purpose": "December rent",
     "amount": { "cents": 30000, "usd": "300.00" },
     "status": "APPROVED",
-    "createdBy": "cb-case-worker",
+    "createdBy": "15673701-df43-457b-a7ac-5661b9284f07",
     "createdAt": "2026-12-03T10:15:00.000Z",
-    "decidedBy": "cb-program-manager",
+    "updatedAt": "2026-12-03T10:20:00.000Z",
+    "decidedBy": "31e0ff8a-69f0-4cea-915a-0bf40668cc29",
     "decidedAt": "2026-12-03T10:20:00.000Z",
     "payment": null
   },
   "fund": {
-    "fundId": "cb-emergency-rent",
+    "fundId": "715213a9-7dbe-4421-8cd3-41fd2c778e87",
     "name": "Emergency Rent Fund",
     "allocation": { "cents": 1000000, "usd": "10000.00" },
     "committed": { "cents": 30000, "usd": "300.00" },

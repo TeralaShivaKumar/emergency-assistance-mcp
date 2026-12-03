@@ -2,7 +2,7 @@
 
 ## Specification v1
 
-Status: initial version, written before implementation
+Status: initial version, written before implementation. Later changes are recorded in [Specification Changes](specification-changes.md) and take precedence over this document.
 Date: 3 December 2026
 Related documents: [Database Design](database-design.md), [Tool Contracts](tool-contracts.md), [Implementation Plan](implementation-plan.md)
 

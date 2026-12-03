@@ -17,6 +17,7 @@ The examples below are from the specification phase. Each one lists the prompt o
   - The idempotency key was removed as outside the agreed scope.
   - An AI draft said duplicate submissions had no financial effect until approved. Review corrected this: duplicates can each be approved and paid, so the specification now states it as a known limitation and keeps duplicate detection as an open question.
   - Review also found that an AI draft overstated what the overspending trigger protects against. The database design now lists exactly what it covers and what it does not.
+  - A later database review found that the AI's design used one generic status update that set `decided_by` and `decided_at`. Applied to a payment, it would have replaced the approving program manager with the finance staff member. The update was split into a decision update and a payment update, and AC-28 now tests that the approval history survives payment (Specification Changes, item 1.5).
 - Independent evidence: the brief's text and a line-by-line coverage check of the brief against the specification.
 
 ### Example 2: Implementation planning
@@ -39,4 +40,11 @@ The examples below are from the specification phase. Each one lists the prompt o
 - Other checks:
   - The better-sqlite3 documentation confirmed `transaction().immediate()`, the 5000 ms default timeout and the `fileMustExist` option.
   - Review pointed out that SQLite's `trim()` removes only spaces. The SQLite documentation confirmed this, so the purpose constraint now trims tabs and line breaks as well.
-- Still to verify: AC-18 and AC-20 will confirm the SDK behavior with automated tests during implementation.
+- Schema check: after the database review, the revised schema was run on SQLite 3.54.0 instead of being judged by reading.
+  - 21 invalid writes were tried. All were rejected, including cross-nonprofit references, payment amount mismatches, a second payment and payments for pending or rejected requests.
+  - 3 valid sequences were accepted.
+  - One result was not obvious: a `STRICT` INTEGER column accepts the text `'300'` and stores it as the integer 300. It rejects 12.5. This is now documented.
+- Index check: `EXPLAIN QUERY PLAN` showed that listing requests by status needed a sort step.
+  - An index on `(nonprofit_id, status, created_at)` still left the `id` tie-breaker to sort.
+  - Adding `id` to the index removed the sort, so that version was chosen.
+- Still to verify: AC-18 and AC-20 will confirm the SDK behavior with automated tests during implementation, and T1 and T3 will repeat the schema checks with the SQLite version bundled with better-sqlite3.
