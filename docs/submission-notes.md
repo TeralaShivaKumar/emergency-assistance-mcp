@@ -12,7 +12,7 @@ After that, an independent code review found no critical or high-severity defect
 
 ## Verification results
 
-Claude Code, the AI coding agent I worked with, ran the checks below on 3 December 2026 on macOS (arm64), with Node.js 24.22.2 and the SQLite 3.54.1 bundled with better-sqlite3 13.2.0. I reviewed the reported results but have not yet repeated these checks myself.
+Claude Code, the AI coding agent I worked with, ran the checks below on 3 December 2026 on macOS (arm64), with Node.js 24.22.2 and the SQLite 3.54.1 bundled with better-sqlite3 13.2.0. I then repeated the type check, the full test suite and the demo myself on the same day, on the final code, with the same results: no type errors, 109 of 109 tests passed, and the demo showed the expected balances.
 
 | Check | Command | Result |
 |---|---|---|
@@ -62,7 +62,7 @@ Call timings are only supporting evidence that the calls were waiting on the loc
 ## Deviations from the implementation plan
 
 - **Tests first:** the plan asks for tests first. In practice, each task's tests were written in the same step as, or just after, the code they check, and were not run against missing code first.
-- **Who ran the gates:** the plan says I run each gate myself. Claude Code ran every gate and reported the output. I reviewed those reports but did not rerun the gates.
+- **Who ran the gates:** the plan says I run each gate myself. Claude Code ran every gate and reported the output. I reviewed those reports but did not rerun the per-task gates. I did repeat the final checks myself (see Verification results).
 - **Commit history:** the first two commits hold the initial specification and the first database design review. The implementation was committed after it was complete, in three commits grouped by layer (domain and database, services, MCP server), not one per task, so they do not show the order in which the work was done. The final documentation is in a separate commit, `0d6d55d`, tagged `assessment-submission`. It is followed by one commit with the code review fixes.
 
 Changes to the specification and design during the work are recorded with their reasons in [specification-changes.md](specification-changes.md).
