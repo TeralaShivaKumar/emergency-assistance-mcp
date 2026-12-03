@@ -26,11 +26,19 @@ Claude Code, the AI coding agent I worked with, ran the checks below on 3 Decemb
 
 About better-sqlite3: npm 11.19.1 printed a warning about the package's install script, but its log shows that it still ran `node-gyp rebuild`, which finished with code 0. With a prebuilt binary available for the machine, the package's build file compiles nothing. node-gyp still needs Python 3 and the platform build tools. `npm ci --ignore-scripts` worked on macOS arm64. It was not tried elsewhere.
 
+I also tested the server by hand in Claude Code (VS Code extension), with the three Community Bridge servers from `.mcp.json` and the agent rules in `AGENTS.md`. The server was built from commit `0d6d55d`, before the review fixes, which do not change these workflows. The [screenshots](screenshots/), with the key lines highlighted, show:
+
+- the identity question at the start of a session;
+- a submitted request, and the case worker refusing to approve it;
+- an approval and a payment, each confirmed first, with the updated balances;
+- a choice between two pending requests instead of a guess;
+- an approval refused with `INSUFFICIENT_FUNDS`, with nothing changed.
+
 Not run or not verified:
 
 - Linux and Windows were not tested.
 - Installing on a machine without Python 3 or build tools was not tried.
-- No external AI assistant application had been connected through `.mcp.json` when these results were recorded. The MCP tests and the demo use the SDK client over stdio.
+- Claude Code was the only AI assistant tried. The automated MCP tests and the demo use the SDK client over stdio.
 - The production OAuth design is documented only.
 - There are no load tests or long-running tests.
 
@@ -63,7 +71,7 @@ Changes to the specification and design during the work are recorded with their 
 
 - Submitting the same request twice creates two requests, which could each be approved and paid. Duplicate detection is open question Q1.
 - Identity comes from a fixture key chosen by the launcher. There is no authentication.
-- `.mcp.json` gives one AI assistant all three Community Bridge identities. Text stored in a request could persuade the assistant to call another role's tool, and the server would accept it as that role. Production needs one session bound to one authenticated user, as described in the specification, Section 10.
+- `.mcp.json` gives one AI assistant all three Community Bridge identities. `AGENTS.md` tells the agent to keep one identity per session, but that is guidance, not enforcement: text stored in a request could still persuade the assistant to call another role's tool, and the server would accept it as that role. Starting each session with only one server (see the README) removes the other identities. Production needs one session bound to one authenticated user, as described in the specification, Section 10.
 - SQLite has no row-level security, so read isolation between nonprofits is enforced by the application, not the database.
 - The triggers protect the writes the application makes, not every possible direct change to the database.
 - Request lists are not paginated.

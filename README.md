@@ -99,6 +99,14 @@ Startup never creates, resets, migrates or seeds the database. If the database i
 }
 ```
 
+[AGENTS.md](AGENTS.md) gives AI agents the working rules for these servers: one staff identity per session, confirmation before every write, and no automatic approvals or payments. Claude Code reads it through `CLAUDE.md`. These rules only guide the agent. The server's own checks remain the control.
+
+To give a Claude Code session only one identity, start it with only that server:
+
+```bash
+claude --strict-mcp-config --mcp-config '{"mcpServers":{"emergency-assistance-case-worker":{"command":"node","args":["dist/src/main.js"],"env":{"EAF_STAFF_KEY":"cb-case-worker","EAF_DATABASE_PATH":"data/emergency-assistance.db"}}}}'
+```
+
 ## Tests
 
 ```bash
@@ -143,3 +151,4 @@ The demo creates a temporary database with seed data, so it never touches your d
 | [Implementation plan](docs/implementation-plan.md) | Tasks, gates and how AI-assisted work was scoped and reviewed |
 | [Traceability](docs/traceability.md) | Requirement to code to test mapping |
 | [Submission notes](docs/submission-notes.md) | Time spent, verification results, limitations and AI usage |
+| [Screenshots](docs/screenshots/) | A manual run in Claude Code, with the key lines highlighted |
