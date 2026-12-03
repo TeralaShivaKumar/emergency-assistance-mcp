@@ -41,9 +41,58 @@ These are targeted fixes. The six tables, composite tenant foreign keys, integer
 | AC-18 (revised) | As in v1, plus a `participantId`, `fundId` or `requestId` that is not a UUID version 4, such as `cb-participant-1` or the version 1 UUID `c232ab00-9414-11ec-b3c8-9f6bdeced846` | SDK input validation error. Nothing is written | BR-07, NFR-02 | MCP |
 | AC-28 (new) | A program manager approves a request, then finance records its payment | `decidedBy` and `decidedAt` still show the program manager and the approval time. The payment shows the finance staff member and the payment time. `updatedAt` equals the payment time | BR-10 | Service |
 
-### Verification so far
+### Verification of Change 1
+
+The first check ran on the macOS SQLite tool. Change 2 moves this verification into the automated tests.
 
 - The proposed schema was run on SQLite 3.54.0 on 3 December 2026. All 21 invalid writes listed in the Database Design document were rejected, and the 3 valid sequences were accepted.
 - After payment, the request still held the program manager's decision.
 - The query plans are described in Database Design, Section 5.
-- None of this has been run inside the application yet. Tasks T1 and T3 repeat these checks with the SQLite version bundled with better-sqlite3.
+- At that point none of this had run inside the application. Tasks T1 and T3 later repeated these checks on the SQLite 3.54.1 bundled with better-sqlite3, and the AC-16 tests now cover them.
+
+## Change 2: Database design clarifications (3 December 2026)
+
+A second review approved the database design and asked for a few corrections before implementation. The six tables, triggers and all earlier decisions stay the same.
+
+| ID | Change | Reason | Affects |
+|---|---|---|---|
+| 2.1 | The documents state that UUID format is enforced by the application: IDs are generated with `crypto.randomUUID()` and validated on input. SQLite stores them as TEXT and does not check the format. | The schema alone would accept any text as an ID. | Database Design, Sections 2 and 8 |
+| 2.2 | The normalization section no longer claims strict third normal form. It describes relational normalization with intentional redundancy for tenant isolation and financial integrity. | `payments.nonprofit_id` and `payments.amount_cents` can be derived from the request, so strict third normal form is not accurate. | Database Design, Section 10 |
+| 2.3 | Startup treats a missing database, a schema version mismatch and an unreadable file as separate cases. It never deletes, resets or migrates data. A reset is suggested only when the file is missing. | A version mismatch must never lead to an accidental reset and data loss. | AC-23 |
+| 2.4 | Query plans are used to choose indexes but are not checked by automated tests. | Query plans can change between SQLite versions and data sizes, which makes such tests brittle. | Implementation Plan, task T3 |
+| 2.5 | Transaction, rollback and concurrency tests assert the financial invariants after every scenario. | Paid amounts are calculated from request status, so the link between requests and payments must be checked directly. | AC-15, AC-24, AC-25, AC-26 |
+| 2.6 | Every SQL result reported in the Database Design document is reproduced by the AC-16 tests on the SQLite version bundled with better-sqlite3. | Results from a separate SQLite tool are not proof for the application. | AC-16 |
+
+### Financial invariants
+
+These hold after every transaction, rollback and concurrency test:
+
+- every `PAID` request has exactly one payment;
+- every `PENDING`, `APPROVED` and `REJECTED` request has no payment;
+- each payment's amount and nonprofit equal its request's amount and nonprofit;
+- for each fund, committed plus paid never exceeds the allocation, so available is never negative.
+
+### Updated acceptance criteria
+
+| ID | Scenario | Expected result | Requirements | Level |
+|---|---|---|---|---|
+| AC-15 (revised) | A failure is forced after the payment row is inserted and before the status update | The transaction rolls back. No payment row, still `APPROVED`, balances unchanged. The financial invariants hold | BR-09 | Service |
+| AC-23 (revised) | Run the reset twice. Start with no database file. Start with a database whose schema version is not 1. Start with a file that is not a SQLite database | Same seed data after each reset. Each failed start exits with its own message, creates no file and leaves an existing file unchanged. Only the missing-file message suggests the reset command. Startup never writes data | FR-09 | Command |
+| AC-24 to AC-26 (revised) | As in v1 | As in v1, and the financial invariants hold afterwards | BR-05, BR-08 | MCP |
+
+## Change 3: Startup and plan corrections (3 December 2026)
+
+| ID | Change | Reason | Affects |
+|---|---|---|---|
+| 3.1 | The reset command sets the WAL journal mode when it creates the database. Startup only reads and checks the journal mode, and stops with its own message if it is not WAL. | Setting the journal mode at startup could change the database file. Normal startup must not create, reset, migrate or seed the database, or modify business records. | AC-23, Database Design (Section 9) |
+| 3.2 | The isolation rule now reads: every tenant-sensitive business query is scoped to the nonprofit resolved from the trusted caller identity. The identity lookup by `fixture_key` is the one query without this filter, because it is how the nonprofit is found. | The earlier wording said every query, which the identity lookup cannot follow. | SEC-03, Database Design (Section 8) |
+| 3.3 | Each task in the Implementation Plan now includes its test folders in its file scope. Every gate runs `npm run typecheck && npm test`, and `npm test` builds the application. | The plan is test first, so tests must be in scope. Running the build twice was unnecessary. | Implementation Plan |
+
+AC-23 also covers a database whose journal mode is not WAL. Startup reports the expected and actual mode, leaves the file unchanged and does not suggest a reset.
+
+## Change 4: Findings during implementation (3 December 2026)
+
+| ID | Change | Reason | Affects |
+|---|---|---|---|
+| 4.1 | The invalid input text returned by the SDK starts with `MCP error -32602: Input validation error: Invalid arguments for tool <tool name>:`. The tool contracts now show this exact text, and AC-18 checks it. | A raw stdio test against the pinned SDK 1.32.2 showed the `MCP error -32602:` prefix, which the earlier contract did not include. | Tool Contracts (Section 1), AC-18 |
+| 4.2 | Repository files are grouped in `src/database/repositories/`. Business behavior is unchanged, and the full build and test suite passed after the move. | Keeps data access separate from connection setup, transactions, schema, seed data and reset logic. | Implementation Plan (Section 4) |

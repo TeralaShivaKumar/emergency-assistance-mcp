@@ -17,7 +17,7 @@ The server speaks MCP over stdio using `@modelcontextprotocol/sdk` 1.32.2. Input
 
 Business errors carry no `structuredContent`, because the MCP SDK client checks any `structuredContent` against the tool's success schema.
 
-**Invalid input.** The MCP SDK checks the input before the tool runs. It returns `isError: true` with text that starts with `Input validation error: Invalid arguments for tool <tool name>:`, followed by the problems found. This text comes from the SDK itself, and AC-18 checks it.
+**Invalid input.** The MCP SDK checks the input before the tool runs. It returns `isError: true` with text that starts with `MCP error -32602: Input validation error: Invalid arguments for tool <tool name>:`, followed by one line per problem found. This text comes from the SDK itself, and AC-18 checks it.
 
 **Unexpected arguments.** The input schema removes them before the tool runs, so they are never used. AC-19 checks this.
 

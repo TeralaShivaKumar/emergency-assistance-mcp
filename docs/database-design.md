@@ -5,7 +5,7 @@ Related documents: [Specification](specification-v1.md), [Specification Changes]
 
 This document describes the SQLite database. During implementation, `src/database/schema.sql` becomes the source of truth. Any difference from this design is recorded in `docs/specification-changes.md`.
 
-The proposed SQL in Section 3 was run on SQLite 3.54.0 on 3 December 2026, together with the constraint tests in Section 4 and the query plans in Section 5. The SQLite version bundled with better-sqlite3 is checked in task T1.
+The SQL in Section 3 was first tried on SQLite 3.54.0 (the macOS command-line tool) on 3 December 2026. Every constraint result reported in Section 4 is reproduced by the automated tests (AC-16), which run on the SQLite version bundled with better-sqlite3.
 
 ## 1. Entity relationship diagram
 
@@ -29,7 +29,7 @@ erDiagram
 
 ## 2. Tables
 
-All primary keys are UUID version 4 values stored as TEXT. New IDs come from Node.js `crypto.randomUUID()`. Seed records use fixed UUIDs (Section 9). All timestamps are ISO 8601 strings in UTC with milliseconds, as produced by `new Date().toISOString()`, for example `2026-12-03T10:15:00.000Z`. Because they all use this one format, sorting them as text also sorts them by time.
+All primary keys are UUID version 4 values. SQLite stores them as TEXT and does not check their format. The format is enforced by the application: new IDs come from Node.js `crypto.randomUUID()`, seed records use fixed UUIDs (Section 9), and every ID received from a tool call is validated as a UUID version 4 before use. All timestamps are ISO 8601 strings in UTC with milliseconds, as produced by `new Date().toISOString()`, for example `2026-12-03T10:15:00.000Z`. Because they all use this one format, sorting them as text also sorts them by time.
 
 ### nonprofits
 
@@ -293,7 +293,7 @@ Notes:
 
 ### Constraint tests (AC-16)
 
-Each of these writes must fail when it is run directly with SQL. All of them failed in the 3 December run:
+Each of these writes must fail when it is run directly with SQL. The AC-16 tests run every one of them on the bundled SQLite version:
 
 - a request amount of 0, -100, 12.5 or 100,000,001;
 - a fund allocation of 0;
@@ -333,7 +333,9 @@ How the second index was chosen, using `EXPLAIN QUERY PLAN` on SQLite 3.54.0:
 - With `(nonprofit_id, status, created_at)`, SQLite still sorted the `id` tie-breaker separately.
 - With `(nonprofit_id, status, created_at, id)`, both the filter and the order come from the index, with no sort step.
 
-The list without a status filter still sorts in memory. No extra index was added for it, because one nonprofit's request list is small and the filtered list, which is the program manager's review queue, is the common case. Task T3 adds a test that checks these query plans.
+The list without a status filter still sorts in memory. No extra index was added for it, because one nonprofit's request list is small and the filtered list, which is the program manager's review queue, is the common case.
+
+Query plans can change between SQLite versions and with different amounts of data. They are used here to choose the indexes, not as automated tests. The tests check correct results instead.
 
 ## 6. Triggers
 
@@ -410,9 +412,9 @@ Reads (lists, single requests and the funding summary) are single SQL statements
 Application level:
 
 - The server resolves `EAF_STAFF_KEY` to the staff member's UUID, nonprofit UUID and role. Tool arguments never provide these.
-- Every query includes `nonprofit_id = ?`, set to the caller's nonprofit.
+- Every tenant-sensitive business query is scoped with `nonprofit_id = ?` to the nonprofit resolved from the trusted caller identity. The only query without this filter is the identity lookup itself, which finds the staff member by `fixture_key` in order to learn that nonprofit.
 - A record from another nonprofit returns `NOT_FOUND`, exactly like a record that does not exist.
-- UUIDs are identifiers, not access control. Knowing another nonprofit's UUID gives no access.
+- UUIDs are identifiers, not access control. Knowing another nonprofit's UUID gives no access. Their format is checked by the application, not by SQLite.
 
 Database level:
 
@@ -467,24 +469,34 @@ The command prints the data-loss warning and the reminder to stop servers.
 
 ### Startup
 
-`npm start` never creates, changes or seeds the database.
+Normal startup does not create, reset, migrate or seed the database, and does not modify business records.
 
 - It opens the file with better-sqlite3's `fileMustExist: true` option, which throws an error instead of creating a new empty file.
-- It then checks `PRAGMA user_version = 1`. If the file is missing or the version is wrong, the server exits with a non-zero code and a message on stderr that points to `npm run db:reset`.
+- It reads `PRAGMA user_version` and `PRAGMA journal_mode` and continues only if the version is 1 and the journal mode is WAL. Reading them changes nothing. WAL is set once, when the reset command creates the database, and is stored in the database file.
+- Startup never deletes, resets or migrates a database. Each problem gets its own message on stderr and a non-zero exit code:
 
-### Every connection
+| Situation | Message |
+|---|---|
+| The database file does not exist | Says no database was found at the path, and that `npm run db:reset` creates one with seed data |
+| The schema version is not 1 | Reports the expected and the actual version. The file is not changed, and no reset is suggested |
+| The journal mode is not WAL | Reports the expected and the actual journal mode. The file is not changed, and no reset is suggested |
+| The file cannot be read as a SQLite database | Reports that it could not be read. The file is not changed |
 
-- `foreign_keys = ON`
-- `journal_mode = WAL`, so reads can continue while a write is in progress
-- better-sqlite3's default busy timeout of 5000 ms
+A reset is only ever suggested for a missing file, where no data can be lost. The reset command itself always warns that it deletes all data.
+
+### Connection settings
+
+- `foreign_keys = ON` on every connection. This is a per-connection setting and does not change the file.
+- `journal_mode = WAL`, set by the reset command when it creates the database and checked at startup. WAL lets reads continue while a write is in progress.
+- A busy timeout of 5000 ms, which is better-sqlite3's default, set explicitly.
 
 The database path comes from `EAF_DATABASE_PATH`. The default is `data/emergency-assistance.db`.
 
 ## 10. Normalization and intentional redundancy
 
-The schema is in third normal form. Each fact about a nonprofit, staff member, participant or fund is stored once, in its own table. Requests and payments refer to them by ID.
+The schema follows relational normalization principles, with intentional redundancy to enforce tenant isolation and financial integrity through composite foreign keys. Each fact about a nonprofit, staff member, participant or fund is stored once, in its own table, and requests and payments refer to them by ID.
 
-Some columns are repeated on purpose, so the database itself can enforce rules:
+Because of the repeated columns below, the schema is not strictly in third normal form. They are kept on purpose, so the database itself can enforce rules:
 
 | Repeated data | Could be derived from | Kept because |
 |---|---|---|

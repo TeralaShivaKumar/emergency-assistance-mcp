@@ -1,50 +1,101 @@
 # Submission Notes
 
+Author: Terala Shiva Kumar (GitHub: TeralaShivaKumar)
+
 This document holds the information requested for the take-home submission. The product documents do not depend on it.
 
-Status: started during the specification phase. Time spent, verification results, known limitations and deferred work will be added when implementation is complete.
+## Time spent
+
+Approximately 3 hours of active work, covering requirements analysis, the specification, design reviews, AI-assisted implementation, testing and documentation.
+
+## Verification results
+
+Claude Code, the AI coding agent I worked with, ran the checks below on 3 December 2026 on macOS (arm64), with Node.js 24.22.2 and the SQLite 3.54.1 bundled with better-sqlite3 13.2.0. I reviewed the reported results but have not yet repeated these checks myself.
+
+| Check | Command | Result |
+|---|---|---|
+| Type check | `npm run typecheck` | No errors |
+| Full test suite | `npm test` | 11 test files, 105 tests passed, 0 failed |
+| Concurrency tests, repeated | `npx vitest run tests/mcp/concurrency.test.ts`, three times | 3 of 3 passed in each run |
+| Client demonstration | `npm run demo` | Committed $0.00, paid $300.00, available $9,700.00 for the Emergency Rent Fund, as expected |
+| Clean install with install scripts | Fresh copy without `node_modules`, `dist` or database files, empty npm cache, then `npm ci`, type check, `npm test`, `npm run demo` | No type errors, 105 of 105 tests passed, demo as expected |
+| Clean install without install scripts | Same, with `npm ci --ignore-scripts` | No type errors, 105 of 105 tests passed, demo as expected. better-sqlite3 loaded its prebuilt binary |
+| Each implementation commit on its own | Checked out in a separate worktree, then `npm ci --ignore-scripts`, type check, `npm test` | No type errors. 58, 76 and 105 tests passed for the three commits |
+
+About better-sqlite3: npm 11.19.1 printed a warning about the package's install script, but its log shows that it still ran `node-gyp rebuild`, which finished with code 0. With a prebuilt binary available for the machine, the package's build file compiles nothing. node-gyp still needs Python 3 and the platform build tools. `npm ci --ignore-scripts` worked on macOS arm64. It was not tried elsewhere.
+
+Not run or not verified:
+
+- Linux and Windows were not tested.
+- Installing on a machine without Python 3 or build tools was not tried.
+- No external AI assistant application had been connected through `.mcp.json` when these results were recorded. The MCP tests and the demo use the SDK client over stdio.
+- The production OAuth design is documented only.
+- There are no load tests or long-running tests.
+
+## How competing approvals are handled and verified
+
+Every write runs in a SQLite `BEGIN IMMEDIATE` transaction, which takes the write lock before reading anything. A second approval, even from another server process, waits for the first to commit and then sees the updated balance. Status changes are guarded updates that must change exactly one row. An approval trigger, one payment per request and a payment amount tied to the request amount act as database backstops.
+
+The concurrency tests start real MCP server processes on one database file. A separate test connection holds the write lock while every process receives its call, then releases it, so the calls compete for the lock.
+
+- **AC-24:** five approvals of $3,000 against a $10,000 fund. Exactly three succeed and two return `INSUFFICIENT_FUNDS`.
+- **AC-25:** two approvals of the same request. One succeeds and one returns `INVALID_TRANSITION`.
+- **AC-26:** two payments of the same request. Exactly one payment is stored.
+
+After each test, the financial invariants are checked directly in the database:
+
+- every `PAID` request has exactly one matching payment, and every other request has none;
+- committed plus paid never exceeds a fund's allocation.
+
+Call timings are only supporting evidence that the calls were waiting on the lock.
+
+## Deviations from the implementation plan
+
+- **Tests first:** the plan asks for tests first. In practice, each task's tests were written in the same step as, or just after, the code they check, and were not run against missing code first.
+- **Who ran the gates:** the plan says I run each gate myself. Claude Code ran every gate and reported the output. I reviewed those reports but did not rerun the gates.
+- **Commit history:** the first two commits hold the initial specification and the first database design review. The implementation was committed after it was complete, in three commits grouped by layer (domain and database, services, MCP server), not one per task, so they do not show the order in which the work was done. The final documentation is in a separate commit.
+
+Changes to the specification and design during the work are recorded with their reasons in [specification-changes.md](specification-changes.md).
+
+## Known limitations
+
+- Submitting the same request twice creates two requests, which could each be approved and paid. Duplicate detection is open question Q1.
+- Identity comes from a fixture key chosen by the launcher. There is no authentication.
+- SQLite has no row-level security, so read isolation between nonprofits is enforced by the application, not the database.
+- The triggers protect the writes the application makes, not every possible direct change to the database.
+- Request lists are not paginated.
+- There are no migrations. A database with another schema version must be handled manually.
+
+## Deferred work and next priorities
+
+1. Detect duplicate submissions, if the business confirms it is needed (Q1).
+2. Add an HTTP transport with the OAuth design from the specification, Section 10.
+3. Add pagination to request lists.
+4. Publish a consolidated specification v2 that merges the recorded changes.
+5. Run the test suite on Linux and Windows in continuous integration.
 
 ## AI-assisted development evidence
 
-The examples below are from the specification phase. Each one lists the prompt or context, what the AI suggested, the correction if there was one, and the independent evidence used to check it.
+I used AI tools for requirements analysis, implementation and technical reviews. I evaluated their suggestions, made the design decisions and reviewed the resulting implementation.
 
-### Example 1: Requirements analysis and specification
+### 1. Requirements and specification
 
-- Context: "Create a concise, implementation-ready specification ... Identify ambiguities and distinguish explicit assessment requirements from our proposed design decisions."
-- AI suggestion: list the points the brief leaves open, including the response to a repeated approval or payment, the response for another nonprofit's record, and the money input format. It also proposed an idempotency key for request creation.
-- Decisions and corrections:
-  - I chose `INVALID_TRANSITION` with the current status for repeated approvals and payments.
-  - The idempotency key was removed as outside the agreed scope.
-  - An AI draft said duplicate submissions had no financial effect until approved. Review corrected this: duplicates can each be approved and paid, so the specification now states it as a known limitation and keeps duplicate detection as an open question.
-  - Review also found that an AI draft overstated what the overspending trigger protects against. The database design now lists exactly what it covers and what it does not.
-  - A later database review found that the AI's design used one generic status update that set `decided_by` and `decided_at`. Applied to a payment, it would have replaced the approving program manager with the finance staff member. The update was split into a decision update and a payment update, and AC-28 now tests that the approval history survives payment (Specification Changes, item 1.5).
-- Independent evidence: the brief's text and a line-by-line coverage check of the brief against the specification.
+- **Prompt:** "Identify ambiguities and distinguish explicit assessment requirements from our proposed design decisions."
+- **AI suggestion:** the AI listed the open points, such as how to answer a repeated approval or payment, and proposed an idempotency key for request creation.
+- **Corrections:**
+  - I chose `INVALID_TRANSITION` with the current status, and dropped the idempotency key as out of scope.
+  - During the design review, I identified two issues: duplicate submissions could result in separate payments, and the generic status update would overwrite the original approval history when a payment was recorded. Both issues were corrected and documented in the specification changes (item 1.5).
+- **Evidence:** the brief's text, and test AC-28, which checks that the approval history survives payment.
 
-### Example 2: Implementation planning
+### 2. Implementation planning
 
-- Context: the proposed stack was TypeScript, Node.js, `@modelcontextprotocol/sdk`, SQLite with better-sqlite3, Zod and Vitest.
-- AI suggestion: check the current package versions before pinning them. The check found:
-  - a newer v2 line of the MCP TypeScript SDK, published as separate packages (`@modelcontextprotocol/server` 2.4.0);
-  - local Node.js 22.3.0, which does not meet Vitest 5.1.2's engine requirement (`^22.12.0 || ^24.0.0 || >=26.0.0`).
-- Decisions: stay on `@modelcontextprotocol/sdk` 1.32.2, which is widely documented, and pin Node.js 24.22.2, which was already installed.
-- Independent evidence: `npm view vitest@5.1.2 engines`, `npm view @modelcontextprotocol/sdk dist-tags` and the list of installed Node.js versions.
+- **AI suggestion:** the AI agent checked the package versions before pinning them. It found that the local Node.js 22.3.0 does not meet Vitest 5.1.2's engine requirement, so Node.js 24.22.2 was pinned.
+- **Correction:** the agent first said better-sqlite3's install script did not run. I asked for proof from a clean environment. The npm log then showed that `node-gyp rebuild` does run, and the README now states its prerequisites.
+- **Evidence:** `npm view` output, the npm install log, and clean installs with and without install scripts.
 
-### Example 3: Verification
+### 3. Debugging and verification
 
-- Context: the AI's first draft of the tool contracts assumed two things: that business errors could carry `structuredContent`, and that invalid input would reach the tool handler and return a custom `VALIDATION_ERROR`.
-- Check: the published source of `@modelcontextprotocol/sdk` 1.32.2 was read (`server/mcp.js` and `client/index.js`). It shows that:
-  - input validation runs before the handler, and failures come back as `isError: true` text that starts with "Input validation error";
-  - the server skips output validation for error results;
-  - the client validates any `structuredContent` it receives against the success schema.
-- Correction: business errors now return JSON text without `structuredContent`, and invalid input is documented as the SDK's own validation result.
-- Other checks:
-  - The better-sqlite3 documentation confirmed `transaction().immediate()`, the 5000 ms default timeout and the `fileMustExist` option.
-  - Review pointed out that SQLite's `trim()` removes only spaces. The SQLite documentation confirmed this, so the purpose constraint now trims tabs and line breaks as well.
-- Schema check: after the database review, the revised schema was run on SQLite 3.54.0 instead of being judged by reading.
-  - 21 invalid writes were tried. All were rejected, including cross-nonprofit references, payment amount mismatches, a second payment and payments for pending or rejected requests.
-  - 3 valid sequences were accepted.
-  - One result was not obvious: a `STRICT` INTEGER column accepts the text `'300'` and stores it as the integer 300. It rejects 12.5. This is now documented.
-- Index check: `EXPLAIN QUERY PLAN` showed that listing requests by status needed a sort step.
-  - An index on `(nonprofit_id, status, created_at)` still left the `id` tie-breaker to sort.
-  - Adding `id` to the index removed the sort, so that version was chosen.
-- Still to verify: AC-18 and AC-20 will confirm the SDK behavior with automated tests during implementation, and T1 and T3 will repeat the schema checks with the SQLite version bundled with better-sqlite3.
+- **AI assumption:** the first tool contracts assumed that error results could carry `structuredContent`, and that invalid input would reach the tool handler.
+- **Check:** the agent read the SDK 1.32.2 source, which disproved both. A raw stdio test then showed that the SDK's validation text starts with `MCP error -32602:`, which the contract had left out.
+- **Correction:** the contracts were fixed (Specification Changes, item 4.1).
+- **Evidence:** AC-18 checks the exact text, and AC-16 reproduces every database constraint result on the bundled SQLite.
