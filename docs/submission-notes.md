@@ -63,13 +63,13 @@ Call timings are only supporting evidence that the calls were waiting on the loc
 
 - **Tests first:** the plan asks for tests first. In practice, each task's tests were written in the same step as, or just after, the code they check, and were not run against missing code first.
 - **Who ran the gates:** the plan says I run each gate myself. Claude Code ran every gate and reported the output. I reviewed those reports but did not rerun the gates.
-- **Commit history:** the first two commits hold the initial specification and the first database design review. The implementation was committed after it was complete, in three commits grouped by layer (domain and database, services, MCP server), not one per task, so they do not show the order in which the work was done. The final documentation is in a separate commit, followed by one commit with the code review fixes.
+- **Commit history:** the first two commits hold the initial specification and the first database design review. The implementation was committed after it was complete, in three commits grouped by layer (domain and database, services, MCP server), not one per task, so they do not show the order in which the work was done. The final documentation is in a separate commit, `0d6d55d`, tagged `assessment-submission`. It is followed by one commit with the code review fixes.
 
 Changes to the specification and design during the work are recorded with their reasons in [specification-changes.md](specification-changes.md).
 
 ## Known limitations
 
-- Submitting the same request twice creates two requests, which could each be approved and paid. Duplicate detection is open question Q1.
+- Submitting the same request twice creates two requests, which could each be approved and paid. Duplicate detection needs a business rule for what counts as a duplicate (open question Q1).
 - Identity comes from a fixture key chosen by the launcher. There is no authentication.
 - `.mcp.json` gives one AI assistant all three Community Bridge identities. `AGENTS.md` tells the agent to keep one identity per session, but that is guidance, not enforcement: text stored in a request could still persuade the assistant to call another role's tool, and the server would accept it as that role. Starting each session with only one server (see the README) removes the other identities. Production needs one session bound to one authenticated user, as described in the specification, Section 10.
 - SQLite has no row-level security, so read isolation between nonprofits is enforced by the application, not the database.
@@ -97,7 +97,7 @@ I used AI tools for requirements analysis, implementation and technical reviews.
 - **AI suggestion:** the AI listed the open points, such as how to answer a repeated approval or payment, and proposed an idempotency key for request creation.
 - **Corrections:**
   - I chose `INVALID_TRANSITION` with the current status, and dropped the idempotency key as out of scope.
-  - During the design review, I identified two issues: duplicate submissions could result in separate payments, and the generic status update would overwrite the original approval history when a payment was recorded. Both issues were corrected and documented in the specification changes (item 1.5).
+  - During the design review, I identified two issues: duplicate submissions could result in separate payments, and the generic status update would overwrite the original approval history when a payment was recorded. The payment update was changed to keep the approval history (specification changes, item 1.5). Duplicate submissions were not blocked, because the business has not defined what makes two requests duplicates, for example the same participant, fund and amount within some period. A genuine repeat, such as next month's rent, would look the same, so a guessed rule could block valid requests. They are documented as open question Q1 and a known limitation.
 - **Evidence:** the brief's text, and test AC-28, which checks that the approval history survives payment.
 
 ### 2. Implementation planning
